@@ -1,0 +1,131 @@
+# -*- coding: utf-8 -*-
+"""配置流程"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import homeassistant.helpers.config_validation as cv
+
+from .api import NJTowngasAPI, NJTowngasAuthError
+from .const import (
+    DOMAIN,
+    DEFAULT_OCR_API,
+    DEFAULT_SCAN_INTERVAL,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _user_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
+    d = defaults or {}
+    return vol.Schema(
+        {
+            vol.Required("account", default=d.get("account", "")): cv.string,
+            vol.Required("password", default=d.get("password", "")): cv.string,
+            vol.Required("cust_id", default=d.get("cust_id", "")): cv.string,
+            vol.Optional("visitor_id", default=d.get("visitor_id", "")): cv.string,
+            vol.Optional("ocr_api", default=d.get("ocr_api", DEFAULT_OCR_API)): cv.string,
+            vol.Optional("auto_login", default=d.get("auto_login", True)): cv.boolean,
+            vol.Optional(
+                "scan_interval", default=d.get("scan_interval", DEFAULT_SCAN_INTERVAL)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=24)),
+        }
+    )
+
+
+class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """UI 配置入口"""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None):
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            await self.async_set_unique_id(user_input["account"])
+            self._abort_if_unique_id_configured()
+
+            try:
+                token = await self._async_validate(user_input)
+            except NJTowngasAuthError:
+                errors["base"] = "invalid_auth"
+            except Exception as e:  # noqa: BLE001
+                _LOGGER.exception("配置验证失败：%s", e)
+                errors["base"] = "cannot_connect"
+            else:
+                data = dict(user_input)
+                data["token"] = token
+                return self.async_create_entry(
+                    title=f"南京港华燃气（{user_input['account']}）",
+                    data=data,
+                )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_user_schema(user_input),
+            errors=errors,
+        )
+
+    async def _async_validate(self, user_input: dict[str, Any]) -> str | None:
+        session = async_get_clientsession(self.hass)
+        api = NJTowngasAPI(
+            session,
+            store=None,
+            account=user_input["account"],
+            password=user_input["password"],
+            cust_id=user_input["cust_id"],
+            visitor_id=user_input.get("visitor_id", ""),
+            auto_login=user_input.get("auto_login", True),
+            ocr_api=user_input.get("ocr_api", DEFAULT_OCR_API),
+        )
+        result = await api.async_query_bill()
+        state = result.get("state")
+        if state == "login_failed":
+            raise NJTowngasAuthError(result.get("msg", ""))
+        if state in ("ok", "maintenance", "no_token"):
+            return api.token
+        raise RuntimeError(result.get("msg", "未知错误"))
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry):
+        return NJTowngasOptionsFlow()
+
+
+class NJTowngasOptionsFlow(config_entries.OptionsFlow):
+    """选项修改"""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None):
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        conf = dict(self.config_entry.data)
+        conf.update(self.config_entry.options)
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "password", default=conf.get("password", "")
+                ): cv.string,
+                vol.Optional(
+                    "visitor_id", default=conf.get("visitor_id", "")
+                ): cv.string,
+                vol.Optional(
+                    "ocr_api", default=conf.get("ocr_api", DEFAULT_OCR_API)
+                ): cv.string,
+                vol.Optional(
+                    "auto_login", default=conf.get("auto_login", True)
+                ): cv.boolean,
+                vol.Optional(
+                    "scan_interval",
+                    default=conf.get("scan_interval", DEFAULT_SCAN_INTERVAL),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=24)),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

@@ -1,0 +1,411 @@
+# -*- coding: utf-8 -*-
+"""异步 API 客户端（aiohttp）"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import re
+import time
+import uuid
+from datetime import datetime, time as dtime
+from typing import Any, Optional
+
+import aiohttp
+
+from .const import (
+    BASE_URL,
+    HEADERS,
+    MAINTENANCE_START,
+    MAINTENANCE_END,
+    MAX_LOGIN_RETRY,
+    OCR_TIMEOUT,
+    REQUEST_TIMEOUT,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class NJTowngasAuthError(Exception):
+    """登录/鉴权失败"""
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def in_maintenance_window(now: Optional[datetime] = None) -> bool:
+    """判断是否在维护窗口内（23:00-24:00 或 00:00-01:00）"""
+    now = now or datetime.now()
+    t = now.time()
+    if MAINTENANCE_START <= MAINTENANCE_END:
+        return MAINTENANCE_START <= t < MAINTENANCE_END
+    return t >= MAINTENANCE_START or t < MAINTENANCE_END
+
+
+def parse_safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    s = str(value).strip().replace(",", "")
+    if s in ("", "null", "None", "-"):
+        return default
+    try:
+        return float(s)
+    except (ValueError, TypeError):
+        return default
+
+
+def gen_random_cell() -> str:
+    return str(int(time.time() * 1000) % 10000000)
+
+
+def gen_visitor_id() -> str:
+    return uuid.uuid4().hex
+
+
+class NJTowngasAPI:
+    """南京港华燃气异步客户端"""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        store=None,
+        *,
+        account: str,
+        password: str,
+        cust_id: str,
+        visitor_id: str = "",
+        auto_login: bool = True,
+        ocr_api: str,
+        token: Optional[str] = None,
+    ) -> None:
+        self._session = session
+        self._store = store
+        self._account = account
+        self._password = password
+        self._cust_id = cust_id
+        self._visitor_id = visitor_id
+        self._auto_login = auto_login
+        self._ocr_api = ocr_api
+        self._token = token
+
+    # ---------- 属性 ----------
+    @property
+    def token(self) -> Optional[str]:
+        return self._token
+
+    @property
+    def visitor_id(self) -> str:
+        return self._visitor_id
+
+    def set_token(self, token: Optional[str]) -> None:
+        self._token = token
+
+    def set_visitor_id(self, vid: str) -> None:
+        self._visitor_id = vid
+
+    # ---------- 持久化 ----------
+    async def async_save_state(self) -> None:
+        if self._store is None:
+            return
+        try:
+            await self._store.async_save(
+                {"token": self._token, "visitor_id": self._visitor_id}
+            )
+        except Exception as e:  # noqa: BLE001
+            _LOGGER.warning("保存状态失败：%s", e)
+
+    async def _ensure_visitor(self) -> None:
+        if not self._visitor_id:
+            self._visitor_id = gen_visitor_id()
+            await self.async_save_state()
+
+    # ---------- 请求工具 ----------
+    def _headers(self) -> dict[str, str]:
+        h = dict(HEADERS)
+        if self._token:
+            h["token"] = self._token
+        return h
+
+    # ---------- 登录 ----------
+    async def _get_code(self, random_cell: str) -> bytes:
+        url = f"{BASE_URL}/web/api/getCode"
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with self._session.get(
+            url, params={"cell": random_cell}, headers=self._headers(), timeout=timeout
+        ) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"获取验证码失败 HTTP {resp.status}")
+            img = await resp.read()
+        if not img or len(img) < 100:
+            raise RuntimeError(f"验证码图片过小（{len(img)} 字节）")
+        return img
+
+    async def _recognize_captcha(self, img: bytes) -> str:
+        b64 = base64.b64encode(img).decode()
+        timeout = aiohttp.ClientTimeout(total=OCR_TIMEOUT)
+        try:
+            async with self._session.post(
+                self._ocr_api, json={"image": b64}, timeout=timeout
+            ) as resp:
+                if resp.status != 200:
+                    _LOGGER.warning("OCR 服务 HTTP %s", resp.status)
+                    return ""
+                raw = (await resp.text()).strip()
+        except Exception as e:  # noqa: BLE001
+            _LOGGER.warning("OCR 服务异常：%s", e)
+            return ""
+
+        text = ""
+        try:
+            data = json.loads(raw)
+            if isinstance(data, str):
+                text = data
+            elif isinstance(data, dict):
+                for key in ("result", "data", "text", "code_text", "captcha", "msg", "code"):
+                    val = data.get(key)
+                    if isinstance(val, str) and val.strip():
+                        text = val
+                        break
+        except ValueError:
+            text = raw
+
+        cleaned = re.sub(r"[^0-9a-zA-Z]", "", text).lower()
+        _LOGGER.debug("OCR 原始返回：%r -> 清洗后：%r", raw[:80], cleaned)
+        return cleaned
+
+    async def _login(self, code: str, random_cell: str) -> dict[str, Any]:
+        url = f"{BASE_URL}/web/api/getLogin"
+        payload = {
+            "cell": self._account,
+            "password": self._password,
+            "code": code,
+            "randomCell": int(random_cell),
+            "visitorId": self._visitor_id,
+        }
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with self._session.post(
+            url, json=payload, headers=self._headers(), timeout=timeout
+        ) as resp:
+            text = await resp.text()
+            if resp.status != 200:
+                raise RuntimeError(f"登录请求失败 HTTP {resp.status}: {text[:300]}")
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            raise RuntimeError(f"登录响应非 JSON: {text[:300]}") from e
+
+    async def async_login(self) -> tuple[bool, str]:
+        """执行登录；成功返回 (True, msg)"""
+        if not self._password:
+            return False, "未配置密码"
+
+        await self._ensure_visitor()
+
+        for attempt in range(1, MAX_LOGIN_RETRY + 1):
+            try:
+                random_cell = gen_random_cell()
+                img = await self._get_code(random_cell)
+                code = await self._recognize_captcha(img)
+                if len(code) < 4:
+                    _LOGGER.debug("验证码识别过短（第 %s 次），重试", attempt)
+                    continue
+
+                result = await self._login(code, random_cell)
+                resp_code = result.get("code")
+                resp_msg = result.get("msg") or ""
+                token = result.get("data")
+
+                if resp_code == 0 and isinstance(token, str) and len(token) > 20:
+                    self._token = token
+                    new_vid = result.get("visitorId")
+                    if isinstance(new_vid, str) and new_vid.strip():
+                        self._visitor_id = new_vid.strip()
+                    await self.async_save_state()
+                    _LOGGER.info("登录成功")
+                    return True, "登录成功"
+
+                if any(k in str(resp_msg) for k in ("验证码", "校验", "code", "图形")):
+                    _LOGGER.debug("验证码错误：%s，重试", resp_msg)
+                    continue
+
+                return False, str(resp_msg) or f"登录失败（code={resp_code}）"
+
+            except Exception as e:  # noqa: BLE001
+                _LOGGER.warning(
+                    "登录第 %s 次异常：%s: %s", attempt, type(e).__name__, e
+                )
+                await asyncio.sleep(1)
+
+        return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
+
+    # ---------- 业务接口 ----------
+    async def _api_query_trans(self) -> dict[str, Any]:
+        url = f"{BASE_URL}/web/api/queryTrans"
+        params = {
+            "queryValue": self._cust_id,
+            "acctOrgNo": "",
+            "busiType": "11",
+            "queryType": "0",
+            "bgnYm": "",
+            "endYm": "",
+            "extend": "",
+            "key": self._account,
+            "visitorId": self._visitor_id,
+        }
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with self._session.post(
+            url, params=params, data=b"", headers=self._headers(), timeout=timeout
+        ) as resp:
+            text = await resp.text()
+            if resp.status != 200:
+                raise RuntimeError(f"queryTrans HTTP {resp.status}: {text[:300]}")
+            return json.loads(text)
+
+    async def _api_personal_center(self) -> dict[str, Any]:
+        url = f"{BASE_URL}/web/api/getPersonalCenterInfo"
+        params = {
+            "custId": self._cust_id,
+            "key": self._account,
+            "visitorId": self._visitor_id,
+        }
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with self._session.get(
+            url, params=params, headers=self._headers(), timeout=timeout
+        ) as resp:
+            text = await resp.text()
+            if resp.status != 200:
+                raise RuntimeError(
+                    f"getPersonalCenterInfo HTTP {resp.status}: {text[:300]}"
+                )
+            return json.loads(text)
+
+    # ---------- 解析 ----------
+    @staticmethod
+    def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
+        rtn_code = str(data.get("rtnCode", ""))
+        rtn_msg = (data.get("rtnMsg") or "").strip()
+        if rtn_code != "9999":
+            return {"ok": False, "msg": rtn_msg or f"rtnCode={rtn_code}"}
+
+        det = data.get("rcvblDet") or []
+        latest_ym = ""
+        if isinstance(det, list) and det:
+            latest_ym = str(det[-1].get("ym", "") or "")
+
+        return {
+            "ok": True,
+            "msg": rtn_msg or "ok",
+            "totalOweAmt": parse_safe_float(data.get("totalOweAmt")),
+            "balance": parse_safe_float(data.get("balance")),
+            "prepayAmt": parse_safe_float(data.get("prepayAmt")),
+            "totalRcvblAmt": parse_safe_float(data.get("totalRcvblAmt")),
+            "totalRcvdAmt": parse_safe_float(data.get("totalRcvdAmt")),
+            "totalPenalty": parse_safe_float(data.get("totalPenalty")),
+            "latestYm": latest_ym,
+        }
+
+    @staticmethod
+    def _parse_personal_center(body: dict[str, Any]) -> dict[str, Any]:
+        if not body or body.get("code") != 0:
+            return {
+                "ok": False,
+                "msg": (body or {}).get("msg") or f"code={(body or {}).get('code')}",
+            }
+        d = body.get("data") or {}
+        if not d:
+            return {"ok": False, "msg": "data 为空"}
+
+        cur = parse_safe_float(d.get("curRead"))
+        last = parse_safe_float(d.get("lastRead"))
+        tc = parse_safe_float(d.get("tc"))
+        if tc == 0 and cur > last:
+            tc = cur - last
+
+        return {
+            "ok": True,
+            "usage_month": tc,
+            "usage_total": cur,
+            "last_reading": last,
+            "readDate": d.get("readDate", "") or "",
+            "leftCon": parse_safe_float(d.get("leftCon")),
+            "balance_pc": parse_safe_float(d.get("balance")),
+        }
+
+    # ---------- 对外入口 ----------
+    async def async_query_bill(self) -> dict[str, Any]:
+        if in_maintenance_window():
+            return {
+                "state": "maintenance",
+                "msg": "网站维护时间（23:00-01:00），暂停查询",
+                "updateTime": _now(),
+            }
+
+        await self._ensure_visitor()
+
+        if not self._token:
+            if not self._auto_login:
+                return {
+                    "state": "no_token",
+                    "msg": "未找到 Token，且自动登录未开启",
+                    "updateTime": _now(),
+                }
+            ok, msg = await self.async_login()
+            if not ok:
+                return {"state": "login_failed", "msg": msg, "updateTime": _now()}
+
+        # 1. 费用
+        fee: dict[str, Any] = {}
+        try:
+            raw = await self._api_query_trans()
+            parsed = self._parse_trans(raw)
+            if parsed.get("ok"):
+                fee = parsed
+            elif self._auto_login:
+                _LOGGER.info("queryTrans 报错，尝试重新登录...")
+                ok, _ = await self.async_login()
+                if ok:
+                    raw = await self._api_query_trans()
+                    parsed = self._parse_trans(raw)
+                    if parsed.get("ok"):
+                        fee = parsed
+        except Exception as e:  # noqa: BLE001
+            _LOGGER.warning("queryTrans 异常：%s", e)
+
+        # 2. 用气量
+        usage: dict[str, Any] = {}
+        try:
+            raw2 = await self._api_personal_center()
+            p2 = self._parse_personal_center(raw2)
+            if p2.get("ok"):
+                usage = p2
+            else:
+                _LOGGER.warning("getPersonalCenterInfo 失败：%s", p2.get("msg"))
+        except Exception as e:  # noqa: BLE001
+            _LOGGER.warning("getPersonalCenterInfo 异常：%s", e)
+
+        if not fee and not usage:
+            return {
+                "state": "error",
+                "msg": "两个接口均无有效数据",
+                "updateTime": _now(),
+            }
+
+        return {
+            "state": "ok",
+            "msg": fee.get("msg") or "",
+            "arrears": fee.get("totalOweAmt", usage.get("leftCon", 0.0)),
+            "balance": usage.get("balance_pc", fee.get("balance", 0.0)),
+            "prepayAmt": fee.get("prepayAmt", 0.0),
+            "totalRcvblAmt": fee.get("totalRcvblAmt", 0.0),
+            "totalPenalty": fee.get("totalPenalty", 0.0),
+            "latestYm": fee.get("latestYm", ""),
+            "usage_month": usage.get("usage_month", 0.0),
+            "usage_total": usage.get("usage_total", 0.0),
+            "last_reading": usage.get("last_reading", 0.0),
+            "readDate": usage.get("readDate", ""),
+            "updateTime": _now(),
+        }
