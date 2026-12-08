@@ -39,6 +39,7 @@
   "entity": {
     "sensor": {
       "state": { "name": "Status" },
+      "arrears": { "name": "Arrears" },
       "usage_month": { "name": "Usage this month" },
       "usage_total": { "name": "Total usage" },
       "last_reading": { "name": "Last reading" },
