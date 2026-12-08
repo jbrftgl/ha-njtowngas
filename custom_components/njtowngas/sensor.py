@@ -92,7 +92,7 @@ async def async_setup_entry(
     async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
