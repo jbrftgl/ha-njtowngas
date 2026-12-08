@@ -41,7 +41,7 @@
   "entity": {
     "sensor": {
       "state": { "name": "查询状态" },
-      "latest_ym": { "name": "最新账期" },
+      "arrears": { "name": "欠费金额" },
       "usage_month": { "name": "本次用量" },
       "usage_total": { "name": "累计用气量" },
       "last_reading": { "name": "上次抄表读数" },
