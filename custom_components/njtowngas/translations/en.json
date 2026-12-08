@@ -1,1 +1,55 @@
-
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nanjing Towngas",
+        "description": "Enter your Nanjing Towngas account. Auto-login requires an OCR service to solve the captcha.",
+        "data": {
+          "account": "Phone number",
+          "password": "Password",
+          "cust_id": "Customer ID (custId)",
+          "visitor_id": "visitorId (optional)",
+          "ocr_api": "OCR endpoint URL",
+          "auto_login": "Enable auto login",
+          "scan_interval": "Refresh interval (hours)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect or API error",
+      "invalid_auth": "Invalid credentials or captcha OCR failed repeatedly",
+      "unknown": "Unknown error"
+    },
+    "abort": { "already_configured": "Account already configured" }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Nanjing Towngas Options",
+        "data": {
+          "password": "Password",
+          "visitor_id": "visitorId",
+          "ocr_api": "OCR endpoint URL",
+          "auto_login": "Enable auto login",
+          "scan_interval": "Refresh interval (hours)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": { "name": "Status" },
+      "arrears": { "name": "Arrears" },
+      "balance": { "name": "Balance" },
+      "prepay_amt": { "name": "Prepaid amount" },
+      "total_rcvbl_amt": { "name": "Receivable amount" },
+      "total_penalty": { "name": "Penalty" },
+      "latest_ym": { "name": "Latest billing month" },
+      "usage_month": { "name": "Usage this month" },
+      "usage_total": { "name": "Total usage" },
+      "last_reading": { "name": "Last reading" },
+      "read_date": { "name": "Read date" },
+      "update_time": { "name": "Updated at" }
+    }
+  }
+}

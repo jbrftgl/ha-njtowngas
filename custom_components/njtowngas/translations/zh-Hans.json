@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "南京港华燃气",
+        "description": "请输入南京港华燃气账号信息。自动登录需要 OCR 服务识别验证码。",
+        "data": {
+          "account": "手机号",
+          "password": "登录密码",
+          "cust_id": "燃气户号（custId）",
+          "visitor_id": "visitorId（可选）",
+          "ocr_api": "OCR 识别接口地址",
+          "auto_login": "开启自动登录",
+          "scan_interval": "刷新间隔（小时）"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接或接口返回异常",
+      "invalid_auth": "账号/密码错误，或验证码识别连续失败",
+      "unknown": "未知错误"
+    },
+    "abort": {
+      "already_configured": "该账号已经配置过了"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "南京港华燃气 选项",
+        "data": {
+          "password": "登录密码",
+          "visitor_id": "visitorId",
+          "ocr_api": "OCR 识别接口地址",
+          "auto_login": "开启自动登录",
+          "scan_interval": "刷新间隔（小时）"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": { "name": "查询状态" },
+      "arrears": { "name": "欠费金额" },
+      "balance": { "name": "账户余额" },
+      "prepay_amt": { "name": "预存金额" },
+      "total_rcvbl_amt": { "name": "应缴总额" },
+      "total_penalty": { "name": "违约金" },
+      "latest_ym": { "name": "最新账期" },
+      "usage_month": { "name": "本次用量" },
+      "usage_total": { "name": "累计用气量" },
+      "last_reading": { "name": "上次抄表读数" },
+      "read_date": { "name": "抄表日期" },
+      "update_time": { "name": "更新时间" }
+    }
+  }
+}
