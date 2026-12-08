@@ -5,7 +5,7 @@
 ## 特性
 
 - UI 配置流程，无需编辑 YAML
-- 自动登录（依赖外部 OCR 服务识别验证码）
+- 自动登录（依赖外部 OCR 服务识别验证码，OCR参考了https://github.com/crossgg/docker-images/tree/master/ddddocr-docker）
 - Token / visitorId 本地持久化（HA `.storage`）
 - 23:00–01:00 维护窗口自动跳过查询
 - 12 个传感器实体，含金额、用量、日期等
