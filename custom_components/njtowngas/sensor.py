@@ -44,48 +44,6 @@ SENSORS: tuple[NJTongasSensorDescription, ...] = (
         value_fn=lambda d: d.get("arrears"),
     ),
     NJTowngasSensorDescription(
-        key="balance",
-        translation_key="balance",
-        icon="mdi:cash",
-        native_unit_of_measurement="CNY",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.get("balance"),
-    ),
-    NJTowngasSensorDescription(
-        key="prepay_amt",
-        translation_key="prepay_amt",
-        icon="mdi:cash-plus",
-        native_unit_of_measurement="CNY",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.get("prepayAmt"),
-    ),
-    NJTowngasSensorDescription(
-        key="total_rcvbl_amt",
-        translation_key="total_rcvbl_amt",
-        icon="mdi:file-document-outline",
-        native_unit_of_measurement="CNY",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.get("totalRcvblAmt"),
-    ),
-    NJTowngasSensorDescription(
-        key="total_penalty",
-        translation_key="total_penalty",
-        icon="mdi:alert-octagon-outline",
-        native_unit_of_measurement="CNY",
-        device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.get("totalPenalty"),
-    ),
-    NJTowngasSensorDescription(
-        key="latest_ym",
-        translation_key="latest_ym",
-        icon="mdi:calendar-month",
-        value_fn=lambda d: d.get("latestYm"),
-    ),
-    NJTowngasSensorDescription(
         key="usage_month",
         translation_key="usage_month",
         icon="mdi:fire",
@@ -134,7 +92,7 @@ async def async_setup_entry(
     async_add_entities(NJTownGasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTownGasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
