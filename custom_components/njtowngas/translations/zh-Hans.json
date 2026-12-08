@@ -41,11 +41,6 @@
   "entity": {
     "sensor": {
       "state": { "name": "查询状态" },
-      "arrears": { "name": "欠费金额" },
-      "balance": { "name": "账户余额" },
-      "prepay_amt": { "name": "预存金额" },
-      "total_rcvbl_amt": { "name": "应缴总额" },
-      "total_penalty": { "name": "违约金" },
       "latest_ym": { "name": "最新账期" },
       "usage_month": { "name": "本次用量" },
       "usage_total": { "name": "累计用气量" },
