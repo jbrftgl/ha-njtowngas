@@ -1,0 +1,15 @@
+
+---
+
+## 实现要点对照原 MQTT 方案
+
+| 原方案 | 集成方案 |
+|--------|----------|
+| `scheduler.py` + `schedule` 库 | `DataUpdateCoordinator` 原生调度 |
+| MQTT Discovery 手动发布 7 个 sensor | `SensorEntityDescription` 自动注册 12 个 |
+| `/data/cookie.txt` + `config.json` | `Store`（HA `.storage`）持久化 |
+| `requests` 同步 | `aiohttp` 全异步，不阻塞事件循环 |
+| `.env` 注入配置 | UI config_flow + options_flow |
+| 维护窗口跳过发布 | 维护窗口返回 `state: maintenance`，实体保留上次值 |
+
+把上述文件按目录结构提交到 GitHub 仓库即可被 HACS 识别为集成（`hacs.json` + `manifest.json` 中的 `domain` 与目录名一致）。
