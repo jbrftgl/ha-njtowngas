@@ -15,7 +15,7 @@
 
 ### HACS（推荐）
 1. HACS → 集成 → 右上角三个点 → 自定义存储库
-2. 添加 `https://github.com/yourname/ha-njtowngas`，类别选择"集成"
+2. 添加 `https://github.com/jbrftgl/ha-njtowngas`，类别选择"集成"
 3. 搜索 "南京港华燃气" 安装并重启 HA
 
 ### 手动
