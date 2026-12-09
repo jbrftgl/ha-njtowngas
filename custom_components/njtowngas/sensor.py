@@ -84,8 +84,9 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
+        # 注意这里改为了 [0]，因为我们在属性里已经将数据倒序（最新在前）了
         value_fn=lambda d: (
-            d.get("billHistory", [{}])[-1].get("billMonth", "无数据") 
+            d.get("billHistory", [{}])[0].get("billMonth", "无数据") 
             if d.get("billHistory") else "无数据"
         ),
     ),
@@ -137,8 +138,28 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "update_time": data.get("updateTime", ""),
         }
         
-        # 针对历史账单传感器，将列表数据塞进属性中
+        # 针对历史账单传感器，格式化数据并塞进属性中
         if self.entity_description.key == "bill_history":
-            attrs["history"] = data.get("billHistory", [])
+            raw_history = data.get("billHistory", [])
+            formatted_history = []
+            
+            for item in raw_history:
+                raw_month = item.get("billMonth", "")
+                # 将 '202611' 转换成 '2026-11'
+                formatted_month = f"{raw_month[:4]}-{raw_month[4:]}" if len(str(raw_month)) == 6 else str(raw_month)
+                
+                # 兼容官方 API 可能的字段名 (tc / usage)
+                usage_val = item.get("tc") if item.get("tc") is not None else item.get("usage", 0)
+                
+                formatted_history.append({
+                    "billMonth": formatted_month,
+                    "usage": usage_val,
+                    "totFee": item.get("totFee", 0),
+                    "ispaid": item.get("ispaid", "0")
+                })
+            
+            # 按月份倒序（最新的在最前）
+            formatted_history.sort(key=lambda x: x["billMonth"], reverse=True)
+            attrs["history"] = formatted_history
             
         return attrs
