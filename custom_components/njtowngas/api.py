@@ -92,7 +92,6 @@ class NJTowngasAPI:
         self._ocr_api = ocr_api
         self._token = token
 
-    # ---------- 属性 ----------
     @property
     def token(self) -> Optional[str]:
         return self._token
@@ -107,7 +106,6 @@ class NJTowngasAPI:
     def set_visitor_id(self, vid: str) -> None:
         self._visitor_id = vid
 
-    # ---------- 持久化 ----------
     async def async_save_state(self) -> None:
         if self._store is None:
             return
@@ -115,7 +113,7 @@ class NJTowngasAPI:
             await self._store.async_save(
                 {"token": self._token, "visitor_id": self._visitor_id}
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _LOGGER.warning("保存状态失败：%s", e)
 
     async def _ensure_visitor(self) -> None:
@@ -123,14 +121,12 @@ class NJTowngasAPI:
             self._visitor_id = gen_visitor_id()
             await self.async_save_state()
 
-    # ---------- 请求工具 ----------
     def _headers(self) -> dict[str, str]:
         h = dict(HEADERS)
         if self._token:
             h["token"] = self._token
         return h
 
-    # ---------- 登录 ----------
     async def _get_code(self, random_cell: str) -> bytes:
         url = f"{BASE_URL}/web/api/getCode"
         timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
@@ -155,7 +151,7 @@ class NJTowngasAPI:
                     _LOGGER.warning("OCR 服务 HTTP %s", resp.status)
                     return ""
                 raw = (await resp.text()).strip()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _LOGGER.warning("OCR 服务异常：%s", e)
             return ""
 
@@ -199,7 +195,6 @@ class NJTowngasAPI:
             raise RuntimeError(f"登录响应非 JSON: {text[:300]}") from e
 
     async def async_login(self) -> tuple[bool, str]:
-        """执行登录；成功返回 (True, msg)"""
         if not self._password:
             return False, "未配置密码"
 
@@ -234,15 +229,12 @@ class NJTowngasAPI:
 
                 return False, str(resp_msg) or f"登录失败（code={resp_code}）"
 
-            except Exception as e:  # noqa: BLE001
-                _LOGGER.warning(
-                    "登录第 %s 次异常：%s: %s", attempt, type(e).__name__, e
-                )
+            except Exception as e:
+                _LOGGER.warning("登录第 %s 次异常：%s: %s", attempt, type(e).__name__, e)
                 await asyncio.sleep(1)
 
         return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
 
-    # ---------- 业务接口 ----------
     async def _api_query_trans(self) -> dict[str, Any]:
         url = f"{BASE_URL}/web/api/queryTrans"
         params = {
@@ -278,12 +270,26 @@ class NJTowngasAPI:
         ) as resp:
             text = await resp.text()
             if resp.status != 200:
-                raise RuntimeError(
-                    f"getPersonalCenterInfo HTTP {resp.status}: {text[:300]}"
-                )
+                raise RuntimeError(f"getPersonalCenterInfo HTTP {resp.status}: {text[:300]}")
             return json.loads(text)
 
-    # ---------- 解析 ----------
+    async def _api_bill_info(self) -> dict[str, Any]:
+        url = f"{BASE_URL}/web/api/billInfo"
+        params = {
+            "custId": self._cust_id,
+            "userId": self._account,
+            "key": self._account,
+            "visitorId": self._visitor_id,
+        }
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with self._session.get(
+            url, params=params, headers=self._headers(), timeout=timeout
+        ) as resp:
+            text = await resp.text()
+            if resp.status != 200:
+                raise RuntimeError(f"billInfo HTTP {resp.status}: {text[:300]}")
+            return json.loads(text)
+
     @staticmethod
     def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
         rtn_code = str(data.get("rtnCode", ""))
@@ -335,7 +341,26 @@ class NJTowngasAPI:
             "balance_pc": parse_safe_float(d.get("balance")),
         }
 
-    # ---------- 对外入口 ----------
+    @staticmethod
+    def _parse_bill_info(body: dict[str, Any]) -> list[dict[str, Any]]:
+        if not body or body.get("code") != 0:
+            return []
+        data = body.get("data") or []
+        history = []
+        for item in data:
+            month_str = str(item.get("billMonth", ""))
+            if len(month_str) == 6:
+                month_str = f"{month_str[:4]}-{month_str[4:]}"
+            history.append({
+                "billMonth": month_str,
+                "totFee": parse_safe_float(item.get("totFee")),
+                "usage": parse_safe_float(item.get("tc")),
+                "ispaid": str(item.get("ispaid")) == "1",
+                "payDate": item.get("payDate", ""),
+            })
+        history.sort(key=lambda x: x["billMonth"])
+        return history
+
     async def async_query_bill(self) -> dict[str, Any]:
         if in_maintenance_window():
             return {
@@ -372,7 +397,7 @@ class NJTowngasAPI:
                     parsed = self._parse_trans(raw)
                     if parsed.get("ok"):
                         fee = parsed
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _LOGGER.warning("queryTrans 异常：%s", e)
 
         # 2. 用气量
@@ -384,13 +409,21 @@ class NJTowngasAPI:
                 usage = p2
             else:
                 _LOGGER.warning("getPersonalCenterInfo 失败：%s", p2.get("msg"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _LOGGER.warning("getPersonalCenterInfo 异常：%s", e)
+
+        # 3. 历史账单 (新增)
+        history: list[dict[str, Any]] = []
+        try:
+            raw3 = await self._api_bill_info()
+            history = self._parse_bill_info(raw3)
+        except Exception as e:
+            _LOGGER.warning("billInfo 异常：%s", e)
 
         if not fee and not usage:
             return {
                 "state": "error",
-                "msg": "两个接口均无有效数据",
+                "msg": "所有接口均无有效数据",
                 "updateTime": _now(),
             }
 
@@ -408,4 +441,5 @@ class NJTowngasAPI:
             "last_reading": usage.get("last_reading", 0.0),
             "readDate": usage.get("readDate", ""),
             "updateTime": _now(),
+            "billHistory": history,
         }
