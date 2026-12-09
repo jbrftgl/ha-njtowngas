@@ -61,7 +61,7 @@ class NJTowngasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """从 Store 加载 token / visitorId（优先级低于 entry.data）"""
         try:
             stored = await self._store.async_load() or {}
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _LOGGER.warning("读取本地缓存失败：%s", e)
             stored = {}
         if not self.api.token and stored.get("token"):
@@ -72,5 +72,5 @@ class NJTowngasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             return await self.api.async_query_bill()
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             raise UpdateFailed(f"查询失败: {err}") from err
