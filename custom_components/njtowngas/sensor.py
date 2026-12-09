@@ -27,16 +27,16 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJTowngasSensorDescription, ...] = (
+SENSORS: tuple[NJTongasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
-        translation_key="state",
+        name="查询状态",
         icon="mdi:information-outline",
         value_fn=lambda d: d.get("state"),
     ),
     NJTowngasSensorDescription(
         key="arrears",
-        translation_key="arrears",
+        name="欠费金额",
         icon="mdi:cash-minus",
         native_unit_of_measurement="CNY",
         device_class=SensorDeviceClass.MONETARY,
@@ -45,7 +45,7 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
     ),
     NJTowngasSensorDescription(
         key="usage_month",
-        translation_key="usage_month",
+        name="本次用量",
         icon="mdi:fire",
         native_unit_of_measurement="m³",
         state_class=SensorStateClass.MEASUREMENT,
@@ -53,7 +53,7 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
     ),
     NJTowngasSensorDescription(
         key="usage_total",
-        translation_key="usage_total",
+        name="累计用气量",
         icon="mdi:counter",
         native_unit_of_measurement="m³",
         device_class=SensorDeviceClass.GAS,
@@ -62,7 +62,7 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
     ),
     NJTowngasSensorDescription(
         key="last_reading",
-        translation_key="last_reading",
+        name="上次抄表读数",
         icon="mdi:numeric",
         native_unit_of_measurement="m³",
         state_class=SensorStateClass.MEASUREMENT,
@@ -70,15 +70,24 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
     ),
     NJTowngasSensorDescription(
         key="read_date",
-        translation_key="read_date",
+        name="抄表日期",
         icon="mdi:calendar-check",
         value_fn=lambda d: d.get("readDate"),
     ),
     NJTowngasSensorDescription(
         key="update_time",
-        translation_key="update_time",
+        name="更新时间",
         icon="mdi:clock-outline",
         value_fn=lambda d: d.get("updateTime"),
+    ),
+    NJTowngasSensorDescription(
+        key="bill_history",
+        name="历史账单",
+        icon="mdi:receipt-text-clock",
+        value_fn=lambda d: (
+            d.get("billHistory", [{}])[-1].get("billMonth", "无数据") 
+            if d.get("billHistory") else "无数据"
+        ),
     ),
 )
 
@@ -89,10 +98,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities(NJTongasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
@@ -109,7 +118,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
             "manufacturer": "南京港华燃气",
-            "model": "queryTrans + getPersonalCenterInfo",
+            "model": "queryTrans + getPersonalCenterInfo + billInfo",
         }
 
     @property
@@ -117,13 +126,19 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         data = self.coordinator.data or {}
         try:
             return self.entity_description.value_fn(data)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         data = self.coordinator.data or {}
-        return {
+        attrs = {
             "msg": data.get("msg", ""),
             "update_time": data.get("updateTime", ""),
         }
+        
+        # 针对历史账单传感器，将列表数据塞进属性中
+        if self.entity_description.key == "bill_history":
+            attrs["history"] = data.get("billHistory", [])
+            
+        return attrs
