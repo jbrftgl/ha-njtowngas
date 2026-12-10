@@ -362,10 +362,10 @@ class NJTowngasAPI:
         return history
 
     async def async_query_bill(self) -> dict[str, Any]:
-        if in_maintenance_window():
+                       if in_maintenance_window():
             return {
                 "state": "maintenance",
-                "msg": "网站维护时间（23:00-01:00），暂停查询",
+                "msg": "网站维护时间（23:00-08:00），暂停查询",
                 "updateTime": _now(),
             }
 
