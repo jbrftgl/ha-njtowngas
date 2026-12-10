@@ -84,10 +84,9 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 注意这里改为了 [0]，因为我们在属性里已经将数据倒序（最新在前）了
+        # 修复：兼容官方 API 的 "data" 字段名，并返回列表长度确保状态刷新
         value_fn=lambda d: (
-            d.get("billHistory", [{}])[0].get("billMonth", "无数据") 
-            if d.get("billHistory") else "无数据"
+            len(d.get("data", []) or d.get("billHistory", []))
         ),
     ),
 )
@@ -140,7 +139,8 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         
         # 针对历史账单传感器，格式化数据并塞进属性中
         if self.entity_description.key == "bill_history":
-            raw_history = data.get("billHistory", [])
+            # 修复：兼容官方 API 返回的 "data" 列表
+            raw_history = data.get("data", []) or data.get("billHistory", [])
             formatted_history = []
             
             for item in raw_history:
@@ -148,7 +148,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
                 # 将 '202611' 转换成 '2026-11'
                 formatted_month = f"{raw_month[:4]}-{raw_month[4:]}" if len(str(raw_month)) == 6 else str(raw_month)
                 
-                # 兼容官方 API 可能的字段名 (tc / usage)
+                # 官方 API 用气量字段是 'tc'
                 usage_val = item.get("tc") if item.get("tc") is not None else item.get("usage", 0)
                 
                 formatted_history.append({
