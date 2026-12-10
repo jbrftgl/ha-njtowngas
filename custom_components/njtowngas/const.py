@@ -24,9 +24,9 @@ HEADERS = {
     "Origin": BASE_URL,
 }
 
-# 维护窗口：23:00 至次日 01:00
+# 维护窗口：23:00 至次日 08:00
 MAINTENANCE_START = dtime(23, 0)
-MAINTENANCE_END = dtime(1, 0)
+MAINTENANCE_END = dtime(8, 0)
 
 MAX_LOGIN_RETRY = 6
 REQUEST_TIMEOUT = 20
