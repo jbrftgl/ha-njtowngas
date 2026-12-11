@@ -52,6 +52,9 @@
 | sensor.nanjing_towngas_read_date | – | 抄表日期 |
 | sensor.nanjing_towngas_update_time | – | 更新时间 |
 
+## 截图
+<img width="1912" height="922" alt="image" src="https://github.com/user-attachments/assets/811b63f4-9c7c-4b43-bf24-f4e159e60f13" />
+
 ## OCR 服务
 
 集成依赖外部 OCR 服务识别登录验证码。请求格式：
@@ -62,5 +65,4 @@ Content-Type: application/json
 
 {"image": "<base64-encoded-jpeg>"}
 
-## 截图
-<img width="1912" height="922" alt="image" src="https://github.com/user-attachments/assets/811b63f4-9c7c-4b43-bf24-f4e159e60f13" />
+
