@@ -101,7 +101,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
     # 已严格确认类名为 NJTowngasSensor
-    async_add_entities(NJtowngasSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
 
 
 class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
