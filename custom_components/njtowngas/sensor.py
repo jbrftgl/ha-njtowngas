@@ -27,7 +27,7 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJTowngasSensorDescription, ...] = (
+SENSORS: tuple[NJTongasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
         name="查询状态",
@@ -40,7 +40,7 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         icon="mdi:cash-minus",
         native_unit_of_measurement="CNY",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL,  # <--- 修复：将 MEASUREMENT 改为 TOTAL
         value_fn=lambda d: d.get("arrears"),
     ),
     NJTowngasSensorDescription(
@@ -84,9 +84,14 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 修复：兼容官方 API 的 "data" 字段名，并返回列表长度确保状态刷新
+        # 优化：状态显示最新一期的账单月份，而不是冰冷的数字
         value_fn=lambda d: (
-            len(d.get("data", []) or d.get("billHistory", []))
+            f"{str(d.get('data', [])[0].get('billMonth', ''))[:4]}-{str(d.get('data', [])[0].get('billMonth', ''))[4:]}"
+            if d.get("data") and len(str(d.get("data", [])[0].get("billMonth", ""))) == 6
+            else (
+                d.get("billHistory", [{}])[-1].get("billMonth", "无数据") 
+                if d.get("billHistory") else "无数据"
+            )
         ),
     ),
 )
@@ -98,10 +103,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities(NJTownGasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
@@ -139,7 +144,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         
         # 针对历史账单传感器，格式化数据并塞进属性中
         if self.entity_description.key == "bill_history":
-            # 修复：兼容官方 API 返回的 "data" 列表
+            # 兼容官方 API 返回的 "data" 列表
             raw_history = data.get("data", []) or data.get("billHistory", [])
             formatted_history = []
             
