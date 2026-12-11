@@ -61,5 +61,6 @@ POST http://<host>:7777/classification
 Content-Type: application/json
 
 {"image": "<base64-encoded-jpeg>"}
+
 ## 截图
 <img width="1912" height="922" alt="image" src="https://github.com/user-attachments/assets/811b63f4-9c7c-4b43-bf24-f4e159e60f13" />
