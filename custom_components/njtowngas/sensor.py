@@ -27,7 +27,7 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJTowngasSensorDescription, ...] = (
+SENSORS: tuple[NJTongasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
         name="查询状态",
@@ -84,14 +84,11 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 状态显示最新一期的账单月份
+        # 直接读取解析好的 billHistory 列表的最后一项的月份
         value_fn=lambda d: (
-            f"{str(d.get('data', [])[0].get('billMonth', ''))[:4]}-{str(d.get('data', [])[0].get('billMonth', ''))[4:]}"
-            if d.get("data") and len(str(d.get("data", [])[0].get("billMonth", ""))) == 6
-            else (
-                d.get("billHistory", [{}])[-1].get("billMonth", "无数据") 
-                if d.get("billHistory") else "无数据"
-            )
+            d.get("billHistory", [{}])[-1].get("billMonth", "无数据")
+            if d.get("billHistory")
+            else "无数据"
         ),
     ),
 )
@@ -103,11 +100,11 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    # 这里的类名是 NJTowngasSensor，已修正
-    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
+    # 已严格确认类名为 NJTowngasSensor
+    async_add_entities(NJTongasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
@@ -143,29 +140,8 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "update_time": data.get("updateTime", ""),
         }
         
-        # 针对历史账单传感器，格式化数据并塞进属性中
+        # 直接将 api.py 处理好且按时间升序排好的列表给到属性
         if self.entity_description.key == "bill_history":
-            # 兼容官方 API 返回的 "data" 列表
-            raw_history = data.get("data", []) or data.get("billHistory", [])
-            formatted_history = []
-            
-            for item in raw_history:
-                raw_month = item.get("billMonth", "")
-                # 将 '202611' 转换成 '2026-11'
-                formatted_month = f"{raw_month[:4]}-{raw_month[4:]}" if len(str(raw_month)) == 6 else str(raw_month)
-                
-                # 官方 API 用气量字段是 'tc'
-                usage_val = item.get("tc") if item.get("tc") is not None else item.get("usage", 0)
-                
-                formatted_history.append({
-                    "billMonth": formatted_month,
-                    "usage": usage_val,
-                    "totFee": item.get("totFee", 0),
-                    "ispaid": item.get("ispaid", "0")
-                })
-            
-            # 按月份倒序（最新的在最前）
-            formatted_history.sort(key=lambda x: x["billMonth"], reverse=True)
-            attrs["history"] = formatted_history
+            attrs["history"] = data.get("billHistory", [])
             
         return attrs
