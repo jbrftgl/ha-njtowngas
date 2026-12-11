@@ -40,7 +40,7 @@ SENSORS: tuple[NJTongasSensorDescription, ...] = (
         icon="mdi:cash-minus",
         native_unit_of_measurement="CNY",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,  # <--- 修复：将 MEASUREMENT 改为 TOTAL
+        state_class=SensorStateClass.TOTAL,
         value_fn=lambda d: d.get("arrears"),
     ),
     NJTowngasSensorDescription(
@@ -84,7 +84,7 @@ SENSORS: tuple[NJTongasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 优化：状态显示最新一期的账单月份，而不是冰冷的数字
+        # 状态显示最新一期的账单月份
         value_fn=lambda d: (
             f"{str(d.get('data', [])[0].get('billMonth', ''))[:4]}-{str(d.get('data', [])[0].get('billMonth', ''))[4:]}"
             if d.get("data") and len(str(d.get("data", [])[0].get("billMonth", ""))) == 6
@@ -103,10 +103,11 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(NJTownGasSensor(coordinator, desc) for desc in SENSORS)
+    # 这里的类名是 NJTowngasSensor，已修正
+    async_add_entities(NJTongasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
