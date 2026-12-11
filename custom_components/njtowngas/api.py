@@ -36,7 +36,7 @@ def _now() -> str:
 
 
 def in_maintenance_window(now: Optional[datetime] = None) -> bool:
-    """判断是否在维护窗口内（23:00-24:00 或 00:00-01:00）"""
+    """判断是否在维护窗口内（23:00-08:00）"""
     now = now or datetime.now()
     t = now.time()
     if MAINTENANCE_START <= MAINTENANCE_END:
@@ -358,6 +358,7 @@ class NJTowngasAPI:
                 "ispaid": str(item.get("ispaid")) == "1",
                 "payDate": item.get("payDate", ""),
             })
+        # 按月份正序排列（旧 -> 新）
         history.sort(key=lambda x: x["billMonth"])
         return history
 
@@ -412,13 +413,14 @@ class NJTowngasAPI:
         except Exception as e:
             _LOGGER.warning("getPersonalCenterInfo 异常：%s", e)
 
-        # 3. 历史账单 (新增)
+        # 3. 历史账单
         history: list[dict[str, Any]] = []
         try:
             raw3 = await self._api_bill_info()
             history = self._parse_bill_info(raw3)
+            _LOGGER.info("成功获取历史账单，条数：%s", len(history))
         except Exception as e:
-            _LOGGER.warning("billInfo 异常：%s", e)
+            _LOGGER.error("billInfo 接口异常：%s", e)
 
         if not fee and not usage:
             return {
@@ -441,5 +443,5 @@ class NJTowngasAPI:
             "last_reading": usage.get("last_reading", 0.0),
             "readDate": usage.get("readDate", ""),
             "updateTime": _now(),
-            "billHistory": history,
+            "billHistory": history,  # <--- 核心：将列表传给 sensor
         }
