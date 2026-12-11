@@ -27,7 +27,7 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJTongasSensorDescription, ...] = (
+SENSORS: tuple[NJtowngasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
         name="查询状态",
@@ -101,10 +101,10 @@ async def async_setup_entry(
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
     # 已严格确认类名为 NJTowngasSensor
-    async_add_entities(NJTongasSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities(NJtowngasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTongasCoordinator], SensorEntity):
+class NJTowngasSensor(CoordinatorEntity[NJtowngasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
