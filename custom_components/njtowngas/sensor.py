@@ -120,8 +120,8 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
-            "manufacturer": "南京港华燃气",
-            "model": "queryTrans + getPersonalCenterInfo + billInfo",
+            "manufacturer": "jbrftgl",
+            "model": "燃气费账户",
         }
 
     @property
