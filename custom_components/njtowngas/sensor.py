@@ -27,7 +27,7 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJtowngasSensorDescription, ...] = (
+SENSORS: tuple[NJTowngasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
         name="查询状态",
@@ -84,11 +84,12 @@ SENSORS: tuple[NJtowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 直接读取解析好的 billHistory 列表的最后一项的月份
+        # 无历史账单时返回 None -> 实体显示 unknown，而不是字符串 "无数据"
+        # 完整历史列表见 extra_state_attributes["history"]
         value_fn=lambda d: (
-            d.get("billHistory", [{}])[-1].get("billMonth", "无数据")
+            d["billHistory"][-1].get("billMonth") or None
             if d.get("billHistory")
-            else "无数据"
+            else None
         ),
     ),
 )
@@ -100,7 +101,6 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    # 已严格确认类名为 NJTowngasSensor
     async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
 
 
@@ -120,8 +120,8 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
-            "manufacturer": "jbrftgl",
-            "model": "燃气费账户",
+            "manufacturer": "南京港华燃气",
+            "model": "queryTrans + getPersonalCenterInfo + billInfo",
         }
 
     @property
@@ -135,13 +135,18 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         data = self.coordinator.data or {}
-        attrs = {
+        attrs: dict[str, Any] = {
             "msg": data.get("msg", ""),
             "update_time": data.get("updateTime", ""),
         }
-        
-        # 直接将 api.py 处理好且按时间升序排好的列表给到属性
+
+        # 暴露各接口失败原因，方便排查（例如 502 只打到了 billInfo）
+        errors = data.get("errors") or {}
+        if errors:
+            attrs["errors"] = errors
+
+        # 历史账单明细放属性里（升序，旧 -> 新）
         if self.entity_description.key == "bill_history":
             attrs["history"] = data.get("billHistory", [])
-            
+
         return attrs
