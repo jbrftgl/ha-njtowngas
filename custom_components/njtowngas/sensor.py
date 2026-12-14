@@ -44,6 +44,23 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         value_fn=lambda d: d.get("arrears"),
     ),
     NJTowngasSensorDescription(
+        key="balance",
+        name="账户余额",
+        icon="mdi:cash",
+        native_unit_of_measurement="CNY",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda d: d.get("balance"),
+    ),
+    NJTowngasSensorDescription(
+        key="left_con",
+        name="剩余气量",
+        icon="mdi:gas-cylinder",
+        native_unit_of_measurement="m³",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("left_con"),
+    ),
+    NJTowngasSensorDescription(
         key="usage_month",
         name="本次用量",
         icon="mdi:fire",
@@ -79,6 +96,12 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         name="更新时间",
         icon="mdi:clock-outline",
         value_fn=lambda d: d.get("updateTime"),
+    ),
+    NJTowngasSensorDescription(
+        key="last_attempt_time",
+        name="上次尝试时间",
+        icon="mdi:clock-alert-outline",
+        value_fn=lambda d: d.get("lastAttemptTime"),
     ),
     NJTowngasSensorDescription(
         key="bill_history",
@@ -121,7 +144,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
             "manufacturer": "南京港华燃气",
-            "model": "queryTrans + getPersonalCenterInfo + billInfo",
+            "model": "燃气费账户",
         }
 
     @property
@@ -138,9 +161,10 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
         attrs: dict[str, Any] = {
             "msg": data.get("msg", ""),
             "update_time": data.get("updateTime", ""),
+            "last_attempt_time": data.get("lastAttemptTime", ""),
         }
 
-        # 暴露各接口失败原因，方便排查（例如 502 只打到了 billInfo）
+        # 暴露各接口失败原因，方便排查
         errors = data.get("errors") or {}
         if errors:
             attrs["errors"] = errors
