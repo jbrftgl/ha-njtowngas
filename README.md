@@ -5,11 +5,11 @@
 ## 特性
 
 - UI 配置流程，无需编辑 YAML
-- 自动登录（依赖外部 OCR 服务识别验证码，OCR需另行安装！！！ 我用的是 https://github.com/crossgg/docker-images/tree/master/ddddocr-docker）
-- Token / visitorId 本地持久化（HA `.storage`）
-- 查询流程：先 `getPersonalCenterInfo` 取余额/用气量/余量 → 间隔 0.5s → 再 `billInfo` 取历史账单
-- 维护窗口 23:30–08:00 自动跳过查询
-- 维护窗口或接口异常时保留上次成功数据（实体数值不变，`state` 标记当前状态）
+- 自动登录（依赖外部 OCR 服务识别验证码，OCR需自行安装！！！ 参考了 https://github.com/crossgg/docker-images/tree/master/ddddocr-docker）
+- Token / visitorId / 上次成功结果本地持久化（HA `.storage`）
+- **重启保留数据**：HA 重启时即使正值维护时间，也会从 `.storage` 恢复上次成功数据，实体不会变 `unknown`
+- 查询流程：先 `getPersonalCenterInfo` 取余额 / 用气量 / 余量 → 间隔 0.5s → 再 `billInfo` 取历史账单
+- 已知维护窗口 23:30–08:00 暂停查询；**官网维护时间不确定，白天也可能临时维护/抽风**，任何接口失败或无数据时自动保留上次成功数据
 - 11 个传感器实体，含金额、用量、日期、历史账单等
 - 支持 HACS 安装
 
@@ -72,19 +72,27 @@
 
 ## 数据行为说明
 
+已知维护窗口为 23:30–08:00，但官网维护时间不确定，白天也可能临时维护或接口抽风。集成会将上次成功结果持久化到 `.storage`，并在失败时保留旧数据。
+
 | 场景 | `state` | 数值传感器 | `update_time` |
 |------|---------|-----------|---------------|
-| 查询成功 | `ok` | 新数据 | 当前时间 |
-| 维护窗口 23:30–08:00 | `maintenance` | 保留上次成功数据 | 上次成功时间（不变） |
-| 接口异常 | `error` | 保留上次成功数据 | 上次成功时间（不变） |
+| 查询成功 | `ok` | 新数据并写入 `.storage` | 当前时间 |
+| 已知维护窗口 23:30–08:00 | `maintenance` | 保留上次成功数据 | 上次成功时间（不变） |
+| 白天临时维护 / 接口异常 / 返回空数据 | `maintenance` | 保留上次成功数据（来自内存或 `.storage`） | 上次成功时间（不变） |
 | 登录失败 | `login_failed` | 保留上次成功数据 | 上次成功时间（不变） |
-| 首次启动即失败 | `error` / `login_failed` | unknown | 当前时间 |
+| HA 在维护窗口内重启 | `maintenance` | **从 `.storage` 恢复上次成功数据** | 上次成功时间（不变） |
+| 首次安装即失败（无缓存） | `maintenance` / `error` / `login_failed` | unknown | 当前时间 |
+
+维护/失败期间，所有数值传感器仍显示上次成功的数据；`state` 和 `last_attempt_time` 告诉你当前状态，`msg` / `errors` 给出原因。
 
 ## 已知说明
 
+- 查询顺序：登录 → `getPersonalCenterInfo` → `sleep(0.5)` → `billInfo`
 - `billInfo` 接口返回的 `ispaid` 为字符串 `"1"`（已缴）/ `"0"`（未缴），欠费金额由未缴账单 `totFee` 求和得到
-- `getPersonalCenterInfo` 与 `billInfo` 之间间隔 0.5 秒，避免触发频率限制
+- `leftCon` 字段按剩余气量处理（m³）
 - 原 `queryTrans` 接口已不再调用（代码保留，可随时恢复）
+- 仅对疑似 token/登录失效的错误尝试重新登录；官网维护、超时、502 等失败不会反复 OCR 重试
+- 上次成功结果、token、visitorId 均持久化在 HA `.storage` 中，重载/重启后自动恢复
 
 ## 截图
 <img width="1912" height="922" alt="image" src="https://github.com/user-attachments/assets/811b63f4-9c7c-4b43-bf24-f4e159e60f13" />
