@@ -107,8 +107,6 @@ SENSORS: tuple[NJTowngasSensorDescription, ...] = (
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
-        # 无历史账单时返回 None -> 实体显示 unknown，而不是字符串 "无数据"
-        # 完整历史列表见 extra_state_attributes["history"]
         value_fn=lambda d: (
             d["billHistory"][-1].get("billMonth") or None
             if d.get("billHistory")
@@ -144,7 +142,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
             "manufacturer": "南京港华燃气",
-            "model": "燃气费账户",
+            "model": "getPersonalCenterInfo + billInfo",
         }
 
     @property
@@ -164,12 +162,10 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "last_attempt_time": data.get("lastAttemptTime", ""),
         }
 
-        # 暴露各接口失败原因，方便排查
         errors = data.get("errors") or {}
         if errors:
             attrs["errors"] = errors
 
-        # 历史账单明细放属性里（升序，旧 -> 新）
         if self.entity_description.key == "bill_history":
             attrs["history"] = data.get("billHistory", [])
 
