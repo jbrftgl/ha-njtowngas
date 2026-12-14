@@ -36,7 +36,7 @@ def _now() -> str:
 
 
 def in_maintenance_window(now: Optional[datetime] = None) -> bool:
-    """判断是否在维护窗口内（23:00-08:00）"""
+    """判断是否在维护窗口内（23:30-08:00）"""
     now = now or datetime.now()
     t = now.time()
     if MAINTENANCE_START <= MAINTENANCE_END:
@@ -93,6 +93,8 @@ class NJTowngasAPI:
         self._token = token
         # 上一次成功获取的历史账单，billInfo 失败时用于降级
         self._last_history: list[dict[str, Any]] = []
+        # 上一次成功的完整查询结果，维护/失败时用于保留旧数据
+        self._last_result: dict[str, Any] = {}
 
     @property
     def token(self) -> Optional[str]:
@@ -238,6 +240,7 @@ class NJTowngasAPI:
         return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
 
     async def _api_query_trans(self) -> dict[str, Any]:
+        """保留不调用：原费用接口，供需要时恢复或对比数据"""
         url = f"{BASE_URL}/web/api/queryTrans"
         params = {
             "queryValue": self._cust_id,
@@ -294,6 +297,7 @@ class NJTowngasAPI:
 
     @staticmethod
     def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
+        """保留不调用：queryTrans 解析"""
         rtn_code = str(data.get("rtnCode", ""))
         rtn_msg = (data.get("rtnMsg") or "").strip()
         if rtn_code != "9999":
@@ -364,78 +368,100 @@ class NJTowngasAPI:
         history.sort(key=lambda x: x["billMonth"])
         return history
 
+    def _cached_result(
+        self,
+        *,
+        state: str,
+        msg: str,
+        errors: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """失败/维护时返回：上次成功数据 + 本次状态。
+
+        - 保留 updateTime（上次成功时间）及所有数据字段
+        - 更新 state / msg / lastAttemptTime / errors
+        - 首次即失败（无缓存）时退化为最小结构
+        """
+        now = _now()
+        if self._last_result:
+            base = dict(self._last_result)
+            base.update({
+                "state": state,
+                "msg": msg,
+                "lastAttemptTime": now,
+                "errors": errors or {},
+            })
+            return base
+        return {
+            "state": state,
+            "msg": msg,
+            "updateTime": now,
+            "lastAttemptTime": now,
+            "billHistory": self._last_history,
+            "errors": errors or {},
+        }
+
     async def async_query_bill(self) -> dict[str, Any]:
+        # 维护窗口（23:30-08:00）：直接用缓存数据，不调用接口
         if in_maintenance_window():
-            return {
-                "state": "maintenance",
-                "msg": "网站维护时间（23:00-08:00），暂停查询",
-                "updateTime": _now(),
-            }
+            return self._cached_result(
+                state="maintenance",
+                msg="网站维护时间（23:30-08:00），暂停查询",
+            )
 
         await self._ensure_visitor()
 
         if not self._token:
             if not self._auto_login:
-                return {
-                    "state": "no_token",
-                    "msg": "未找到 Token，且自动登录未开启",
-                    "updateTime": _now(),
-                }
+                return self._cached_result(
+                    state="no_token",
+                    msg="未找到 Token，且自动登录未开启",
+                )
             ok, msg = await self.async_login()
             if not ok:
-                return {"state": "login_failed", "msg": msg, "updateTime": _now()}
+                return self._cached_result(
+                    state="login_failed",
+                    msg=msg,
+                )
 
-        # 记录各接口失败原因，最终通过 errors 字段暴露到实体属性里
         errors: dict[str, str] = {}
 
-        # 1. 费用
-        fee: dict[str, Any] = {}
-        try:
-            raw = await self._api_query_trans()
-            parsed = self._parse_trans(raw)
-            if parsed.get("ok"):
-                fee = parsed
-            elif self._auto_login:
-                _LOGGER.info("queryTrans 报错，尝试重新登录...")
-                ok, _ = await self.async_login()
-                if ok:
-                    raw = await self._api_query_trans()
-                    parsed = self._parse_trans(raw)
-                    if parsed.get("ok"):
-                        fee = parsed
-                    else:
-                        errors["queryTrans"] = parsed.get("msg", "解析失败")
-                else:
-                    errors["queryTrans"] = "重新登录失败"
-            else:
-                errors["queryTrans"] = parsed.get("msg", "解析失败")
-        except Exception as e:
-            _LOGGER.warning("queryTrans 异常：%s", e)
-            errors["queryTrans"] = f"{type(e).__name__}: {e}"
-
-        # 2. 用气量
+        # 1. 先调 getPersonalCenterInfo：余量 / 用气量 / 抄表 / 余额
         usage: dict[str, Any] = {}
         try:
-            raw2 = await self._api_personal_center()
-            p2 = self._parse_personal_center(raw2)
-            if p2.get("ok"):
-                usage = p2
+            raw = await self._api_personal_center()
+            parsed = self._parse_personal_center(raw)
+            if parsed.get("ok"):
+                usage = parsed
+            elif self._auto_login:
+                _LOGGER.info("getPersonalCenterInfo 报错，尝试重新登录...")
+                ok, _ = await self.async_login()
+                if ok:
+                    raw = await self._api_personal_center()
+                    parsed = self._parse_personal_center(raw)
+                    if parsed.get("ok"):
+                        usage = parsed
+                    else:
+                        errors["getPersonalCenterInfo"] = parsed.get("msg", "解析失败")
+                else:
+                    errors["getPersonalCenterInfo"] = "重新登录失败"
             else:
-                _LOGGER.warning("getPersonalCenterInfo 失败：%s", p2.get("msg"))
-                errors["getPersonalCenterInfo"] = p2.get("msg", "解析失败")
+                errors["getPersonalCenterInfo"] = parsed.get("msg", "解析失败")
         except Exception as e:
             _LOGGER.warning("getPersonalCenterInfo 异常：%s", e)
             errors["getPersonalCenterInfo"] = f"{type(e).__name__}: {e}"
 
-        # 3. 历史账单（失败或返回空时沿用上一次成功结果）
+        # 2. 两次接口调用间隔 0.5s，避免触发频率限制
+        await asyncio.sleep(0.5)
+
+        # 3. 再调 billInfo：历史账单
         history: list[dict[str, Any]] = []
         try:
-            raw3 = await self._api_bill_info()
-            parsed3 = self._parse_bill_info(raw3)
-            if parsed3:
-                self._last_history = parsed3
-                history = parsed3
-                _LOGGER.info("成功获取历史账单，条数：%s", len(parsed3))
+            raw2 = await self._api_bill_info()
+            parsed2 = self._parse_bill_info(raw2)
+            if parsed2:
+                self._last_history = parsed2
+                history = parsed2
+                _LOGGER.info("成功获取历史账单，条数：%s", len(parsed2))
             else:
                 _LOGGER.warning("billInfo 返回空列表，沿用上次历史账单")
                 history = self._last_history
@@ -445,29 +471,34 @@ class NJTowngasAPI:
             history = self._last_history
             errors["billInfo"] = f"{type(e).__name__}: {e}"
 
-        if not fee and not usage:
-            return {
-                "state": "error",
-                "msg": "所有接口均无有效数据",
-                "errors": errors,
-                "updateTime": _now(),
-                "billHistory": history,
-            }
+        # getPersonalCenterInfo 无数据 → 视为整体失败，保留上次数据
+        if not usage:
+            return self._cached_result(
+                state="error",
+                msg="getPersonalCenterInfo 无有效数据",
+                errors=errors,
+            )
 
+        # 欠费 = 未缴账单 totFee 之和（ispaid != "1"）
+        arrears = sum(
+            item.get("totFee", 0.0)
+            for item in history
+            if not item.get("ispaid", False)
+        )
+
+        now = _now()
         result: dict[str, Any] = {
             "state": "ok",
-            "msg": fee.get("msg") or "",
-            "arrears": fee.get("totalOweAmt", usage.get("leftCon", 0.0)),
-            "balance": usage.get("balance_pc", fee.get("balance", 0.0)),
-            "prepayAmt": fee.get("prepayAmt", 0.0),
-            "totalRcvblAmt": fee.get("totalRcvblAmt", 0.0),
-            "totalPenalty": fee.get("totalPenalty", 0.0),
-            "latestYm": fee.get("latestYm", ""),
+            "msg": usage.get("msg") or "",
+            "arrears": round(arrears, 2),
+            "balance": usage.get("balance_pc", 0.0),     # 账户余额（CNY）
+            "left_con": usage.get("leftCon", 0.0),       # 剩余气量（m³）
             "usage_month": usage.get("usage_month", 0.0),
             "usage_total": usage.get("usage_total", 0.0),
             "last_reading": usage.get("last_reading", 0.0),
             "readDate": usage.get("readDate", ""),
-            "updateTime": _now(),
+            "updateTime": now,
+            "lastAttemptTime": now,
             "billHistory": history,
             "errors": errors,
         }
@@ -476,4 +507,6 @@ class NJTowngasAPI:
         if errors and not result["msg"]:
             result["msg"] = "；".join(f"{k}: {v}" for k, v in errors.items())
 
+        # 缓存本次成功结果（之后维护/失败时作为旧数据返回）
+        self._last_result = dict(result)
         return result
