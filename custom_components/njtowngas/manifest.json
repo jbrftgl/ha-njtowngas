@@ -1,12 +1,12 @@
 {
   "domain": "njtowngas",
   "name": "南京港华燃气",
-  "codeowners": [],
+  "codeowners": ["@jbrftgl"],
   "config_flow": true,
   "documentation": "https://github.com/jbrftgl/ha-njtowngas",
   "issue_tracker": "https://github.com/jbrftgl/ha-njtowngas/issues",
   "iot_class": "cloud_polling",
   "integration_type": "hub",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.0.1"
 }
