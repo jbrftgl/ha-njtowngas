@@ -52,6 +52,7 @@
 | sensor.nanjing_towngas_update_time | – | 数据更新时间（上次成功获取的时间） |
 | sensor.nanjing_towngas_last_attempt_time | – | 上次尝试查询时间 |
 | sensor.nanjing_towngas_bill_history | – | 最新账期（完整列表见属性 `history`） |
+| sensor.nanjing_towngas_maintenance_probe | – | 官网维护探测状态（idle / waiting / probing / maintenance / available） |
 
 ### 传感器属性
 
@@ -84,6 +85,21 @@
 | 首次安装即失败（无缓存） | `maintenance` / `error` / `login_failed` | unknown | 当前时间 |
 
 维护/失败期间，所有数值传感器仍显示上次成功的数据；`state` 和 `last_attempt_time` 告诉你当前状态，`msg` / `errors` 给出原因。
+
+## 官网维护探测
+
+- 探测计划：每天 23:30:01 开始，之后每 30 分钟请求一次官网验证码接口（`/web/api/getCode`），至 08:00 前结束
+- 探测方式：请求验证码接口，只要 HTTP 200 且返回有效图片（JPEG/PNG/GIF 或 `Content-Type: image`），即判定官网维护结束
+- 探测成功：自动解除维护拦截并触发一次强制刷新，立即更新账单/余额/用量等实体数据
+- 探测失败：保留上次成功数据，探测传感器状态显示 `maintenance`
+- 探测传感器属性：
+  - `last_probe_time`：上次探测时间
+  - `next_probe_time`：下次探测时间
+  - `last_probe_result`：探测结果说明
+  - `probe_count`：累计探测次数
+  - `in_maintenance_window`：当前是否处于已知维护窗口
+  - `maintenance_cleared`：维护拦截是否已被探测解除
+  - `probe_rule`：探测规则说明
 
 ## 已知说明
 
