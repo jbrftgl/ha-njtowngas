@@ -191,7 +191,7 @@ class NJTowngasProbeSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
             "manufacturer": "南京港华燃气",
-            "model": "getPersonalCenterInfo + billInfo",
+            "model": "燃气费账户",
         }
 
     @property
