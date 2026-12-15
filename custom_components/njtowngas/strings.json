@@ -5,7 +5,7 @@
         "title": "南京港华燃气",
         "description": "请输入南京港华燃气账号信息。自动登录需要 OCR 服务识别验证码。",
         "data": {
-          "account": "手机号",
+          "account": "手机号（登录账号）",
           "password": "登录密码",
           "cust_id": "燃气户号（custId）",
           "visitor_id": "visitorId（可选）",
@@ -29,6 +29,8 @@
       "init": {
         "title": "南京港华燃气 选项",
         "data": {
+          "account": "手机号（登录账号）",
+          "cust_id": "燃气户号（custId）",
           "password": "登录密码",
           "visitor_id": "visitorId",
           "ocr_api": "OCR 识别接口地址",
@@ -50,7 +52,8 @@
       "read_date": { "name": "抄表日期" },
       "update_time": { "name": "更新时间" },
       "last_attempt_time": { "name": "上次尝试时间" },
-      "bill_history": { "name": "历史账单" }
+      "bill_history": { "name": "历史账单" },
+      "maintenance_probe": { "name": "官网维护探测" }
     }
   }
 }
