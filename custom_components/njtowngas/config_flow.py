@@ -10,11 +10,13 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 import homeassistant.helpers.config_validation as cv
 
 from .api import NJTowngasAPI, NJTowngasAuthError
 from .const import (
     DOMAIN,
+    STORAGE_VERSION,
     DEFAULT_OCR_API,
     DEFAULT_SCAN_INTERVAL,
 )
@@ -102,14 +104,61 @@ class NJTowngasOptionsFlow(config_entries.OptionsFlow):
     """选项修改"""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
         conf = dict(self.config_entry.data)
         conf.update(self.config_entry.options)
 
+        if user_input is not None:
+            data = dict(user_input)
+
+            # visitorId 留空时不要覆盖已有值，避免把有效 visitorId 冲掉
+            if not str(data.get("visitor_id") or "").strip():
+                old_vid = (
+                    self.config_entry.options.get("visitor_id")
+                    or self.config_entry.data.get("visitor_id")
+                    or ""
+                )
+                data["visitor_id"] = old_vid
+
+            old_account = conf.get("account", "")
+            old_password = conf.get("password", "")
+            old_cust_id = conf.get("cust_id", "")
+
+            account_changed = data.get("account") != old_account
+            password_changed = data.get("password") != old_password
+            cust_changed = data.get("cust_id") != old_cust_id
+
+            if account_changed or password_changed or cust_changed:
+                if account_changed or password_changed:
+                    data["token"] = None
+                    # 账号/密码变了才清空 visitorId，由新登录重新绑定
+                    data["visitor_id"] = ""
+
+                store = Store(
+                    self.hass,
+                    STORAGE_VERSION,
+                    f"{DOMAIN}.{self.config_entry.entry_id}",
+                )
+                try:
+                    await store.async_remove()
+                except Exception as e:
+                    _LOGGER.warning("清理旧缓存失败：%s", e)
+
+                if account_changed and data.get("account"):
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry,
+                        unique_id=data["account"],
+                    )
+
+            return self.async_create_entry(title="", data=data)
+
         schema = vol.Schema(
             {
+                vol.Required(
+                    "account", default=conf.get("account", "")
+                ): cv.string,
+                vol.Required(
+                    "cust_id", default=conf.get("cust_id", "")
+                ): cv.string,
                 vol.Optional(
                     "password", default=conf.get("password", "")
                 ): cv.string,
