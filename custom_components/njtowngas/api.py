@@ -91,10 +91,11 @@ class NJTowngasAPI:
         self._auto_login = auto_login
         self._ocr_api = ocr_api
         self._token = token
-        # 上一次成功获取的历史账单，billInfo 失败时用于降级
+
         self._last_history: list[dict[str, Any]] = []
-        # 上一次成功的完整查询结果，维护/失败/重启时用于保留旧数据
         self._last_result: dict[str, Any] = {}
+        # 探测确认维护已结束后，允许在已知维护窗口内继续查询
+        self._maintenance_cleared: bool = False
 
     @property
     def token(self) -> Optional[str]:
@@ -110,11 +111,22 @@ class NJTowngasAPI:
     def set_visitor_id(self, vid: str) -> None:
         self._visitor_id = vid
 
+    def mark_maintenance_cleared(self) -> None:
+        self._maintenance_cleared = True
+
+    def clear_maintenance_cleared(self) -> None:
+        self._maintenance_cleared = False
+
+    @property
+    def maintenance_cleared(self) -> bool:
+        return self._maintenance_cleared
+
     async def async_save_state(self) -> None:
-        """持久化 token / visitorId / 上次成功结果到 HA .storage。"""
+        """持久化 account / token / visitorId / 上次成功结果到 HA .storage。"""
         if self._store is None:
             return
         payload: dict[str, Any] = {
+            "account": self._account,
             "token": self._token,
             "visitor_id": self._visitor_id,
         }
@@ -128,7 +140,16 @@ class NJTowngasAPI:
             _LOGGER.warning("保存状态失败：%s", e)
 
     def restore_state(self, stored: dict[str, Any]) -> None:
-        """从 Store 恢复 token / visitorId / 上次成功结果。"""
+        """从 Store 恢复 token / visitorId / 上次成功结果（账号变化时忽略旧缓存）。"""
+        stored_account = stored.get("account")
+        if stored_account and stored_account != self._account:
+            _LOGGER.info(
+                "检测到登录账号变更（%s -> %s），忽略旧账号缓存",
+                stored_account,
+                self._account,
+            )
+            return
+
         if not self._token and stored.get("token"):
             self._token = stored["token"]
         if not self._visitor_id and stored.get("visitor_id"):
@@ -150,6 +171,44 @@ class NJTowngasAPI:
         if self._token:
             h["token"] = self._token
         return h
+
+    async def async_probe_code(self) -> tuple[bool, str]:
+        """探测官网是否恢复：请求验证码接口，返回有效图片即视为恢复。
+
+        不带 token，避免旧 token 干扰；只检查官网是否能正常返回验证码图片。
+        """
+        url = f"{BASE_URL}/web/api/getCode"
+        random_cell = gen_random_cell()
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        try:
+            async with self._session.get(
+                url,
+                params={"cell": random_cell},
+                headers=dict(HEADERS),
+                timeout=timeout,
+            ) as resp:
+                if resp.status != 200:
+                    return False, f"HTTP {resp.status}"
+
+                img = await resp.read()
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+
+            if not img or len(img) < 100:
+                return False, f"返回内容过小（{len(img)} 字节），可能仍是维护页"
+
+            is_image = (
+                img[:2] == b"\xff\xd8"          # JPEG
+                or img[:4] == b"\x89PNG"        # PNG
+                or img[:3] == b"GIF"            # GIF
+                or "image" in ctype
+            )
+            if not is_image:
+                preview = img[:80].decode("utf-8", errors="ignore").replace("\n", " ")
+                return False, f"返回非图片内容，可能仍是维护页：{preview[:80]}"
+
+            return True, f"验证码正常返回（{len(img)} 字节）"
+        except Exception as e:
+            return False, f"{type(e).__name__}: {e}"
 
     async def _get_code(self, random_cell: str) -> bytes:
         url = f"{BASE_URL}/web/api/getCode"
@@ -260,7 +319,7 @@ class NJTowngasAPI:
         return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
 
     async def _api_query_trans(self) -> dict[str, Any]:
-        """保留不调用：原费用接口，供需要时恢复或对比数据"""
+        """保留不调用：原费用接口"""
         url = f"{BASE_URL}/web/api/queryTrans"
         params = {
             "queryValue": self._cust_id,
@@ -317,7 +376,6 @@ class NJTowngasAPI:
 
     @staticmethod
     def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
-        """保留不调用：queryTrans 解析"""
         rtn_code = str(data.get("rtnCode", ""))
         rtn_msg = (data.get("rtnMsg") or "").strip()
         if rtn_code != "9999":
@@ -389,7 +447,6 @@ class NJTowngasAPI:
 
     @staticmethod
     def _should_relogin(msg: str) -> bool:
-        """仅对疑似登录/token 失效的错误尝试重新登录，避免白天维护时反复 OCR。"""
         s = str(msg).lower()
         return any(k in s for k in (
             "401", "403", "token", "登录", "鉴权", "失效",
@@ -403,12 +460,6 @@ class NJTowngasAPI:
         msg: str,
         errors: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """失败/维护时返回：上次成功数据 + 本次状态。
-
-        - 保留 updateTime（上次成功时间）及所有数据字段
-        - 更新 state / msg / lastAttemptTime / errors
-        - 首次即失败（无缓存）时退化为最小结构
-        """
         now = _now()
         if self._last_result:
             base = dict(self._last_result)
@@ -429,8 +480,12 @@ class NJTowngasAPI:
         }
 
     async def async_query_bill(self) -> dict[str, Any]:
-        # 已知维护窗口（23:30-08:00）：直接用持久化/内存缓存，不调用接口
-        if in_maintenance_window():
+        # 离开已知维护窗口后，重置探测解除标记，为下一个维护窗口做准备
+        if not in_maintenance_window():
+            self._maintenance_cleared = False
+
+        # 已知维护窗口（23:30-08:00）：未通过探测解除前直接返回缓存
+        if in_maintenance_window() and not self._maintenance_cleared:
             return self._cached_result(
                 state="maintenance",
                 msg="已知维护时间（23:30-08:00），暂停查询，保留上次数据",
@@ -453,7 +508,7 @@ class NJTowngasAPI:
 
         errors: dict[str, str] = {}
 
-        # 1. 先调 getPersonalCenterInfo：余额 / 用气量 / 余量 / 抄表
+        # 1. 先调 getPersonalCenterInfo
         usage: dict[str, Any] = {}
         try:
             raw = await self._api_personal_center()
@@ -496,7 +551,7 @@ class NJTowngasAPI:
         # 2. 两次接口调用间隔 0.5s
         await asyncio.sleep(0.5)
 
-        # 3. 再调 billInfo：历史账单
+        # 3. 再调 billInfo
         history: list[dict[str, Any]] = []
         try:
             raw2 = await self._api_bill_info()
@@ -514,15 +569,16 @@ class NJTowngasAPI:
             history = self._last_history
             errors["billInfo"] = f"{type(e).__name__}: {e}"
 
-        # 4. 核心数据为空：白天也可能临时维护/官网抽风，保留上次数据
+        # 4. 核心数据为空：保留上次数据
         if not usage:
+            self._maintenance_cleared = False
             return self._cached_result(
                 state="maintenance",
-                msg="网站维护或接口暂不可用（白天也可能临时维护），保留上次数据",
+                msg="网站维护或接口暂不可用，保留上次数据",
                 errors=errors,
             )
 
-        # 5. 欠费 = 未缴账单 totFee 之和（ispaid != "1"）
+        # 5. 欠费 = 未缴账单 totFee 之和
         arrears = sum(
             item.get("totFee", 0.0)
             for item in history
@@ -534,8 +590,8 @@ class NJTowngasAPI:
             "state": "ok",
             "msg": usage.get("msg") or "",
             "arrears": round(arrears, 2),
-            "balance": usage.get("balance_pc", 0.0),     # 账户余额（CNY）
-            "left_con": usage.get("leftCon", 0.0),       # 剩余气量（m³）
+            "balance": usage.get("balance_pc", 0.0),
+            "left_con": usage.get("leftCon", 0.0),
             "usage_month": usage.get("usage_month", 0.0),
             "usage_total": usage.get("usage_total", 0.0),
             "last_reading": usage.get("last_reading", 0.0),
@@ -549,7 +605,6 @@ class NJTowngasAPI:
         if errors and not result["msg"]:
             result["msg"] = "；".join(f"{k}: {v}" for k, v in errors.items())
 
-        # 缓存并持久化，重启后维护窗口/白天临时维护也能显示旧数据
         self._last_result = dict(result)
         await self.async_save_state()
         return result
