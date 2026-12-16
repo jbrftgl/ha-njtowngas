@@ -130,7 +130,6 @@ class NJTowngasOptionsFlow(config_entries.OptionsFlow):
             if account_changed or password_changed or cust_changed:
                 if account_changed or password_changed:
                     data["token"] = None
-                    # 账号/密码变了才清空 visitorId，由新登录重新绑定
                     data["visitor_id"] = ""
 
                 store = Store(
