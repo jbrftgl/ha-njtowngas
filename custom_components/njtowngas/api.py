@@ -36,7 +36,7 @@ def _now() -> str:
 
 
 def in_maintenance_window(now: Optional[datetime] = None) -> bool:
-    """判断是否在已知维护窗口内（23:30-08:00）"""
+    """判断是否在已知维护窗口内（23:30-05:00）"""
     now = now or datetime.now()
     t = now.time()
     if MAINTENANCE_START <= MAINTENANCE_END:
@@ -92,10 +92,10 @@ class NJTowngasAPI:
         self._ocr_api = ocr_api
         self._token = token
 
+        # 上一次成功获取的历史账单，billInfo 失败时用于降级
         self._last_history: list[dict[str, Any]] = []
+        # 上一次成功的完整查询结果，维护/失败/重启时用于保留旧数据
         self._last_result: dict[str, Any] = {}
-        # 探测确认维护结束后，允许在已知维护窗口内继续查询
-        self._maintenance_cleared: bool = False
 
     @property
     def token(self) -> Optional[str]:
@@ -110,16 +110,6 @@ class NJTowngasAPI:
 
     def set_visitor_id(self, vid: str) -> None:
         self._visitor_id = vid
-
-    def mark_maintenance_cleared(self) -> None:
-        self._maintenance_cleared = True
-
-    def clear_maintenance_cleared(self) -> None:
-        self._maintenance_cleared = False
-
-    @property
-    def maintenance_cleared(self) -> bool:
-        return self._maintenance_cleared
 
     @staticmethod
     def _jwt_expired(token: Optional[str], leeway: int = 60) -> bool:
@@ -168,7 +158,6 @@ class NJTowngasAPI:
         """
         stored_account = stored.get("account")
 
-        # 先恢复展示用缓存（无论账号是否变化，旧数据仍可用于维护/失败时展示）
         if isinstance(stored.get("last_result"), dict) and stored["last_result"]:
             self._last_result = stored["last_result"]
         if isinstance(stored.get("last_history"), list) and stored["last_history"]:
@@ -204,7 +193,7 @@ class NJTowngasAPI:
 
     @staticmethod
     def _base_headers() -> dict[str, str]:
-        """登录/验证码/探测请求头：不带旧 token。"""
+        """登录/验证码请求头：不带旧 token。"""
         return dict(HEADERS)
 
     def _sync_visitor_from_cookies(self, cookies: Any) -> None:
@@ -228,41 +217,6 @@ class NJTowngasAPI:
                     return
         except Exception as e:
             _LOGGER.debug("从 session cookie_jar 同步 visitorId 失败：%s", e)
-
-    async def async_probe_code(self) -> tuple[bool, str]:
-        """探测官网是否恢复：请求验证码接口，返回有效图片即视为恢复。"""
-        url = f"{BASE_URL}/web/api/getCode"
-        random_cell = gen_random_cell()
-        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
-        try:
-            async with self._session.get(
-                url,
-                params={"cell": random_cell},
-                headers=self._base_headers(),
-                timeout=timeout,
-            ) as resp:
-                if resp.status != 200:
-                    return False, f"HTTP {resp.status}"
-
-                img = await resp.read()
-                ctype = (resp.headers.get("Content-Type") or "").lower()
-
-            if not img or len(img) < 100:
-                return False, f"返回内容过小（{len(img)} 字节），可能仍是维护页"
-
-            is_image = (
-                img[:2] == b"\xff\xd8"          # JPEG
-                or img[:4] == b"\x89PNG"        # PNG
-                or img[:3] == b"GIF"            # GIF
-                or "image" in ctype
-            )
-            if not is_image:
-                preview = img[:80].decode("utf-8", errors="ignore").replace("\n", " ")
-                return False, f"返回非图片内容，可能仍是维护页：{preview[:80]}"
-
-            return True, f"验证码正常返回（{len(img)} 字节）"
-        except Exception as e:
-            return False, f"{type(e).__name__}: {e}"
 
     async def _get_code(self, random_cell: str) -> bytes:
         """获取登录验证码图片：不携带旧 token。"""
@@ -369,7 +323,6 @@ class NJTowngasAPI:
                     if isinstance(new_vid, str) and new_vid.strip():
                         self._visitor_id = new_vid.strip()
                     else:
-                        # 从 session cookie_jar 再检查一次 visitorId
                         self._sync_visitor_from_cookies(None)
 
                     await self.async_save_state()
@@ -583,15 +536,11 @@ class NJTowngasAPI:
         }
 
     async def async_query_bill(self) -> dict[str, Any]:
-        # 离开已知维护窗口后，重置探测解除标记，为下一个维护窗口做准备
-        if not in_maintenance_window():
-            self._maintenance_cleared = False
-
-        # 已知维护窗口（23:30-08:00）：未通过探测解除前直接返回缓存
-        if in_maintenance_window() and not self._maintenance_cleared:
+        # 已知维护窗口（23:30-05:00）：直接用持久化/内存缓存，不调用接口
+        if in_maintenance_window():
             return self._cached_result(
                 state="maintenance",
-                msg="已知维护时间（23:30-08:00），暂停查询，保留上次数据",
+                msg="已知维护时间（23:30-05:00），暂停查询，保留上次数据",
             )
 
         await self._ensure_visitor()
@@ -711,7 +660,6 @@ class NJTowngasAPI:
                 k in err_text
                 for k in ("无权", "401", "403", "权限", "认证", "未授权", "未登录")
             ):
-                # 重登后仍无权：优先判断为手机号与户号不匹配或权限变更
                 return self._cached_result(
                     state="error",
                     msg=(
@@ -720,7 +668,6 @@ class NJTowngasAPI:
                     ),
                     errors=errors,
                 )
-            self._maintenance_cleared = False
             return self._cached_result(
                 state="maintenance",
                 msg=f"网站维护或接口暂不可用（{diag}，保留上次数据）",
@@ -751,7 +698,6 @@ class NJTowngasAPI:
             "errors": errors,
         }
 
-        # 有接口失败时，把错误摘要合并进 msg，便于在 "查询状态" 实体属性中一眼看到
         if errors and not result["msg"]:
             result["msg"] = "；".join(f"{k}: {v}" for k, v in errors.items())
 
