@@ -16,7 +16,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import in_maintenance_window
 from .const import DOMAIN
 from .coordinator import NJTowngasCoordinator
 
@@ -28,7 +27,7 @@ class NJTowngasSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
-SENSORS: tuple[NJTowngasSensorDescription, ...] = (
+SENSORS: tuple[NJTownGasSensorDescription, ...] = (
     NJTowngasSensorDescription(
         key="state",
         name="查询状态",
@@ -123,11 +122,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entities: list[SensorEntity] = [
-        NJTowngasSensor(coordinator, desc) for desc in SENSORS
-    ]
-    entities.append(NJTowngasProbeSensor(coordinator))
-    async_add_entities(entities)
+    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
 
 
 class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
@@ -147,7 +142,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
             "name": "南京港华燃气",
             "manufacturer": "南京港华燃气",
-            "model": "getPersonalCenterInfo + billInfo",
+            "model": "燃气费账户",
         }
 
     @property
@@ -175,33 +170,3 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
             attrs["history"] = data.get("billHistory", [])
 
         return attrs
-
-
-class NJTowngasProbeSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
-    """官网维护探测传感器"""
-
-    _attr_has_entity_name = True
-    _attr_name = "官网维护探测"
-    _attr_icon = "mdi:server-network"
-
-    def __init__(self, coordinator: NJTowngasCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.entry.entry_id}_maintenance_probe"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, coordinator.entry.entry_id)},
-            "name": "南京港华燃气",
-            "manufacturer": "南京港华燃气",
-            "model": "燃气费账户",
-        }
-
-    @property
-    def native_value(self) -> Any:
-        return (self.coordinator.probe_state or {}).get("status", "idle")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        ps = dict(self.coordinator.probe_state or {})
-        ps["in_maintenance_window"] = in_maintenance_window()
-        ps["maintenance_cleared"] = self.coordinator.api.maintenance_cleared
-        ps["probe_rule"] = "23:30:01 起每 30 分钟请求一次验证码，返回有效图片即视为维护结束"
-        return ps
