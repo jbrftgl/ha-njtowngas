@@ -24,10 +24,10 @@ HEADERS = {
     "Origin": BASE_URL,
 }
 
-# 已知维护窗口：23:30 至次日 08:00
+# 已知维护窗口：23:30 至次日 05:00
 # 官网白天也可能临时维护/抽风，窗口外查询失败时同样保留上次数据
 MAINTENANCE_START = dtime(23, 30)
-MAINTENANCE_END = dtime(8, 0)
+MAINTENANCE_END = dtime(5, 0)
 
 MAX_LOGIN_RETRY = 6
 REQUEST_TIMEOUT = 20
