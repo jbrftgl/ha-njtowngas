@@ -52,8 +52,7 @@
       "read_date": { "name": "抄表日期" },
       "update_time": { "name": "更新时间" },
       "last_attempt_time": { "name": "上次尝试时间" },
-      "bill_history": { "name": "历史账单" },
-      "maintenance_probe": { "name": "官网维护探测" }
+      "bill_history": { "name": "历史账单" }
     }
   }
 }
