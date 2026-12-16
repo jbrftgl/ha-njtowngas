@@ -21,20 +21,20 @@ from .coordinator import NJTowngasCoordinator
 
 
 @dataclass(frozen=True)
-class NJTowngasSensorDescription(SensorEntityDescription):
+class NJTownGasSensorDescription(SensorEntityDescription):
     """带取值函数的描述符"""
 
     value_fn: Callable[[dict[str, Any]], Any] = lambda _d: None
 
 
 SENSORS: tuple[NJTownGasSensorDescription, ...] = (
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="state",
         name="查询状态",
         icon="mdi:information-outline",
         value_fn=lambda d: d.get("state"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="arrears",
         name="欠费金额",
         icon="mdi:cash-minus",
@@ -43,7 +43,7 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         value_fn=lambda d: d.get("arrears"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="balance",
         name="账户余额",
         icon="mdi:cash",
@@ -52,7 +52,7 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         value_fn=lambda d: d.get("balance"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="left_con",
         name="剩余气量",
         icon="mdi:gas-cylinder",
@@ -60,7 +60,7 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.get("left_con"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="usage_month",
         name="本次用量",
         icon="mdi:fire",
@@ -68,7 +68,7 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.get("usage_month"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="usage_total",
         name="累计用气量",
         icon="mdi:counter",
@@ -77,7 +77,7 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.get("usage_total"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="last_reading",
         name="上次抄表读数",
         icon="mdi:numeric",
@@ -85,25 +85,25 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.get("last_reading"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="read_date",
         name="抄表日期",
         icon="mdi:calendar-check",
         value_fn=lambda d: d.get("readDate"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="update_time",
         name="更新时间",
         icon="mdi:clock-outline",
         value_fn=lambda d: d.get("updateTime"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="last_attempt_time",
         name="上次尝试时间",
         icon="mdi:clock-alert-outline",
         value_fn=lambda d: d.get("lastAttemptTime"),
     ),
-    NJTowngasSensorDescription(
+    NJTownGasSensorDescription(
         key="bill_history",
         name="历史账单",
         icon="mdi:receipt-text-clock",
@@ -133,7 +133,7 @@ class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
     def __init__(
         self,
         coordinator: NJTowngasCoordinator,
-        description: NJTowngasSensorDescription,
+        description: NJTownGasSensorDescription,
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
