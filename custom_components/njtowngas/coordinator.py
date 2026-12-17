@@ -12,7 +12,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import NJTowngasAPI
+from .api import NJTownGasAPI
 from .const import (
     DOMAIN,
     DEFAULT_OCR_API,
@@ -29,7 +29,7 @@ def entry_config(entry: ConfigEntry) -> dict[str, Any]:
     return conf
 
 
-class NJTowngasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class NJTownGasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """每 N 小时拉取一次账单数据"""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -45,7 +45,7 @@ class NJTowngasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         session = async_get_clientsession(hass)
-        self.api = NJTowngasAPI(
+        self.api = NJTownGasAPI(
             session,
             store=self._store,
             account=conf["account"],
@@ -58,7 +58,6 @@ class NJTowngasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def async_init(self) -> None:
-        """从 Store 恢复 token / visitorId / 上次成功结果（entry.data 优先）。"""
         try:
             stored = await self._store.async_load() or {}
         except Exception as e:
