@@ -11,6 +11,7 @@
           "visitor_id": "visitorId（可选）",
           "ocr_api": "OCR 识别接口地址",
           "auto_login": "开启自动登录",
+          "family_size": "家庭人口数（默认3人）",
           "scan_interval": "刷新间隔（小时）"
         }
       }
@@ -35,6 +36,7 @@
           "visitor_id": "visitorId",
           "ocr_api": "OCR 识别接口地址",
           "auto_login": "开启自动登录",
+          "family_size": "家庭人口数（默认3人）",
           "scan_interval": "刷新间隔（小时）"
         }
       }
@@ -45,6 +47,11 @@
       "state": { "name": "查询状态" },
       "arrears": { "name": "欠费金额" },
       "year_fee": { "name": "年度燃气费" },
+      "year_usage": { "name": "本年累计用气量" },
+      "current_ladder": { "name": "当前阶梯" },
+      "current_price": { "name": "当前阶梯单价" },
+      "level1": { "name": "第一阶梯上限" },
+      "level2": { "name": "第二阶梯上限" },
       "balance": { "name": "账户余额" },
       "left_con": { "name": "剩余气量" },
       "usage_month": { "name": "本次用量" },
