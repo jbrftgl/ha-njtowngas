@@ -9,7 +9,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .coordinator import NJTowngasCoordinator
+from .coordinator import NJTownGasCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    coordinator = NJTowngasCoordinator(hass, entry)
+    coordinator = NJTownGasCoordinator(hass, entry)
     await coordinator.async_init()
     await coordinator.async_config_entry_first_refresh()
 
