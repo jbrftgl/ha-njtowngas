@@ -27,7 +27,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-class NJTowngasAuthError(Exception):
+class NJTownGasAuthError(Exception):
     """登录/鉴权失败"""
 
 
@@ -66,7 +66,7 @@ def gen_visitor_id() -> str:
     return uuid.uuid4().hex
 
 
-class NJTowngasAPI:
+class NJTownGasAPI:
     """南京港华燃气异步客户端"""
 
     def __init__(
@@ -92,9 +92,7 @@ class NJTowngasAPI:
         self._ocr_api = ocr_api
         self._token = token
 
-        # 上一次成功获取的历史账单，billInfo 失败时用于降级
         self._last_history: list[dict[str, Any]] = []
-        # 上一次成功的完整查询结果，维护/失败/重启时用于保留旧数据
         self._last_result: dict[str, Any] = {}
 
     @property
@@ -113,7 +111,6 @@ class NJTowngasAPI:
 
     @staticmethod
     def _jwt_expired(token: Optional[str], leeway: int = 60) -> bool:
-        """解析 JWT payload 中的 exp，提前 leeway 秒判定过期。"""
         if not token:
             return True
         try:
@@ -133,7 +130,6 @@ class NJTowngasAPI:
         return False
 
     async def async_save_state(self) -> None:
-        """持久化 account / token / visitorId / 上次成功结果到 HA .storage。"""
         if self._store is None:
             return
         payload: dict[str, Any] = {
@@ -151,11 +147,6 @@ class NJTowngasAPI:
             _LOGGER.warning("保存状态失败：%s", e)
 
     def restore_state(self, stored: dict[str, Any]) -> None:
-        """从 Store 恢复 token / visitorId / 上次成功结果。
-
-        - 账号一致：恢复 token / visitorId / 上次数据
-        - 账号变更或旧缓存缺少 account：只恢复展示数据，不恢复旧 token，强制重登
-        """
         stored_account = stored.get("account")
 
         if isinstance(stored.get("last_result"), dict) and stored["last_result"]:
@@ -185,7 +176,6 @@ class NJTowngasAPI:
             await self.async_save_state()
 
     def _headers(self) -> dict[str, str]:
-        """业务接口请求头：带 token。"""
         h = dict(HEADERS)
         if self._token:
             h["token"] = self._token
@@ -193,11 +183,9 @@ class NJTowngasAPI:
 
     @staticmethod
     def _base_headers() -> dict[str, str]:
-        """登录/验证码请求头：不带旧 token。"""
         return dict(HEADERS)
 
     def _sync_visitor_from_cookies(self, cookies: Any) -> None:
-        """从响应 cookies 或 session cookie_jar 同步 visitorId。"""
         try:
             if cookies:
                 values = cookies.values() if hasattr(cookies, "values") else cookies
@@ -219,7 +207,6 @@ class NJTowngasAPI:
             _LOGGER.debug("从 session cookie_jar 同步 visitorId 失败：%s", e)
 
     async def _get_code(self, random_cell: str) -> bytes:
-        """获取登录验证码图片：不携带旧 token。"""
         url = f"{BASE_URL}/web/api/getCode"
         timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
         async with self._session.get(
@@ -269,7 +256,6 @@ class NJTowngasAPI:
         return cleaned
 
     async def _login(self, code: str, random_cell: str) -> dict[str, Any]:
-        """登录请求：不携带旧 token，并同步响应 cookie 中的 visitorId。"""
         url = f"{BASE_URL}/web/api/getLogin"
         payload = {
             "cell": self._account,
@@ -298,7 +284,6 @@ class NJTowngasAPI:
         if not self._password:
             return False, "未配置密码"
 
-        # 重新登录前清空旧 token，避免旧会话污染新登录
         self._token = None
         await self._ensure_visitor()
 
@@ -347,7 +332,6 @@ class NJTowngasAPI:
         return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
 
     async def _api_query_trans(self) -> dict[str, Any]:
-        """保留不调用：原费用接口，供需要时恢复或对比数据"""
         url = f"{BASE_URL}/web/api/queryTrans"
         params = {
             "queryValue": self._cust_id,
@@ -416,7 +400,6 @@ class NJTowngasAPI:
 
     @staticmethod
     def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
-        """保留不调用：queryTrans 解析"""
         rtn_code = str(data.get("rtnCode", ""))
         rtn_msg = (data.get("rtnMsg") or "").strip()
         if rtn_code != "9999":
@@ -490,7 +473,6 @@ class NJTowngasAPI:
 
     @staticmethod
     def _should_relogin(msg: Any = "", code: Any = None) -> bool:
-        """判断错误是否属于 token/登录/权限失效，需要重新登录。"""
         code_s = str(code) if code is not None else ""
         if code_s in ("401", "403", "1001"):
             return True
@@ -510,12 +492,6 @@ class NJTowngasAPI:
         msg: str,
         errors: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """失败/维护时返回：上次成功数据 + 本次状态。
-
-        - 保留 updateTime（上次成功时间）及所有数据字段
-        - 更新 state / msg / lastAttemptTime / errors
-        - 首次即失败（无缓存）时退化为最小结构
-        """
         now = _now()
         if self._last_result:
             base = dict(self._last_result)
@@ -536,7 +512,6 @@ class NJTowngasAPI:
         }
 
     async def async_query_bill(self) -> dict[str, Any]:
-        # 已知维护窗口（23:30-05:00）：直接用持久化/内存缓存，不调用接口
         if in_maintenance_window():
             return self._cached_result(
                 state="maintenance",
@@ -545,7 +520,6 @@ class NJTowngasAPI:
 
         await self._ensure_visitor()
 
-        # 本地检查 JWT 是否过期，过期则清空 token 触发重新登录
         if self._token and self._jwt_expired(self._token):
             _LOGGER.info("JWT 已过期，清空旧 token 并重新登录")
             self._token = None
@@ -565,7 +539,7 @@ class NJTowngasAPI:
 
         errors: dict[str, str] = {}
 
-        # 1. 先调 getPersonalCenterInfo：余额 / 用气量 / 余量 / 抄表
+        # 1. 先调 getPersonalCenterInfo
         usage: dict[str, Any] = {}
         try:
             raw = await self._api_personal_center()
@@ -610,10 +584,10 @@ class NJTowngasAPI:
                     except Exception as e2:
                         errors["getPersonalCenterInfo"] = f"{type(e2).__name__}: {e2}"
 
-        # 2. 两次接口调用间隔 0.5s，避免触发频率限制
+        # 2. 两次接口调用间隔 0.5s
         await asyncio.sleep(0.5)
 
-        # 3. 再调 billInfo：历史账单
+        # 3. 再调 billInfo
         history: list[dict[str, Any]] = []
         try:
             raw2 = await self._api_bill_info()
@@ -646,7 +620,7 @@ class NJTowngasAPI:
             history = self._last_history
             errors["billInfo"] = f"{type(e).__name__}: {e}"
 
-        # 4. 核心数据为空：区分权限问题与维护/抽风
+        # 4. 核心数据为空
         if not usage:
             err_text = "；".join(f"{k}: {v}" for k, v in errors.items())
             vid_short = (
@@ -674,11 +648,19 @@ class NJTowngasAPI:
                 errors=errors,
             )
 
-        # 5. 欠费 = 未缴账单 totFee 之和（ispaid != "1"）
+        # 5. 欠费 = 未缴账单 totFee 之和
         arrears = sum(
             item.get("totFee", 0.0)
             for item in history
             if not item.get("ispaid", False)
+        )
+
+        # 6. 年度燃气费 = 当年账单 totFee 之和
+        current_year = str(datetime.now().year)
+        year_fee = sum(
+            item.get("totFee", 0.0)
+            for item in history
+            if str(item.get("billMonth", "")).startswith(current_year)
         )
 
         now = _now()
@@ -686,8 +668,9 @@ class NJTowngasAPI:
             "state": "ok",
             "msg": usage.get("msg") or "",
             "arrears": round(arrears, 2),
-            "balance": usage.get("balance_pc", 0.0),     # 账户余额（CNY）
-            "left_con": usage.get("leftCon", 0.0),       # 剩余气量（m³）
+            "year_fee": round(year_fee, 2),
+            "balance": usage.get("balance_pc", 0.0),
+            "left_con": usage.get("leftCon", 0.0),
             "usage_month": usage.get("usage_month", 0.0),
             "usage_total": usage.get("usage_total", 0.0),
             "last_reading": usage.get("last_reading", 0.0),
@@ -701,7 +684,6 @@ class NJTowngasAPI:
         if errors and not result["msg"]:
             result["msg"] = "；".join(f"{k}: {v}" for k, v in errors.items())
 
-        # 缓存本次成功结果并持久化，重启后维护窗口内仍能显示旧数据
         self._last_result = dict(result)
         await self.async_save_state()
         return result
