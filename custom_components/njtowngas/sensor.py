@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import NJTowngasCoordinator
+from .coordinator import NJTownGasCoordinator
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,15 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         value_fn=lambda d: d.get("arrears"),
+    ),
+    NJTownGasSensorDescription(
+        key="year_fee",
+        name="年度燃气费",
+        icon="mdi:cash-multiple",
+        native_unit_of_measurement="CNY",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda d: d.get("year_fee"),
     ),
     NJTownGasSensorDescription(
         key="balance",
@@ -121,18 +130,18 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: NJTowngasCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(NJTowngasSensor(coordinator, desc) for desc in SENSORS)
+    coordinator: NJTownGasCoordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities(NJTownGasSensor(coordinator, desc) for desc in SENSORS)
 
 
-class NJTowngasSensor(CoordinatorEntity[NJTowngasCoordinator], SensorEntity):
+class NJTownGasSensor(CoordinatorEntity[NJTownGasCoordinator], SensorEntity):
     """单一传感器"""
 
     _attr_has_entity_name = True
 
     def __init__(
         self,
-        coordinator: NJTowngasCoordinator,
+        coordinator: NJTownGasCoordinator,
         description: NJTownGasSensorDescription,
     ) -> None:
         super().__init__(coordinator)
