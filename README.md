@@ -68,7 +68,7 @@
 | sensor.nanjing_towngas_update_time | – | 数据更新时间（上次成功获取的时间） |
 | sensor.nanjing_towngas_last_attempt_time | – | 上次尝试查询时间 |
 | sensor.nanjing_towngas_bill_history | – | 最新账期（完整列表见属性 `history`） |
-
+| sensor.nanjing_towngas_year_fee | CNY | 年度燃气费（当年所有账单 totFee 之和） |
 ### 传感器属性
 
 所有传感器均带以下属性：
