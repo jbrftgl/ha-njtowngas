@@ -53,6 +53,42 @@ SENSORS: tuple[NJTownGasSensorDescription, ...] = (
         value_fn=lambda d: d.get("year_fee"),
     ),
     NJTownGasSensorDescription(
+        key="year_usage",
+        name="本年累计用气量",
+        icon="mdi:fire",
+        native_unit_of_measurement="m³",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda d: d.get("year_usage"),
+    ),
+    NJTownGasSensorDescription(
+        key="current_ladder",
+        name="当前阶梯",
+        icon="mdi:stairs-up",
+        value_fn=lambda d: d.get("current_ladder"),
+    ),
+    NJTownGasSensorDescription(
+        key="current_price",
+        name="当前阶梯单价",
+        icon="mdi:currency-cny",
+        native_unit_of_measurement="元/m³",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("current_price"),
+    ),
+    NJTownGasSensorDescription(
+        key="level1",
+        name="第一阶梯上限",
+        icon="mdi:stairs",
+        native_unit_of_measurement="m³",
+        value_fn=lambda d: d.get("level1"),
+    ),
+    NJTownGasSensorDescription(
+        key="level2",
+        name="第二阶梯上限",
+        icon="mdi:stairs",
+        native_unit_of_measurement="m³",
+        value_fn=lambda d: d.get("level2"),
+    ),
+    NJTownGasSensorDescription(
         key="balance",
         name="账户余额",
         icon="mdi:cash",
@@ -154,6 +190,16 @@ class NJTownGasSensor(CoordinatorEntity[NJTownGasCoordinator], SensorEntity):
             "model": "燃气费账户",
         }
 
+        fs = getattr(coordinator.api, "_family_size", 3)
+        if description.key == "level1":
+            self._attr_name = (
+                "第一阶梯上限（默认3人）" if fs <= 3 else f"第一阶梯上限（{fs}人）"
+            )
+        elif description.key == "level2":
+            self._attr_name = (
+                "第二阶梯上限（默认3人）" if fs <= 3 else f"第二阶梯上限（{fs}人）"
+            )
+
     @property
     def native_value(self):
         data = self.coordinator.data or {}
@@ -174,6 +220,11 @@ class NJTownGasSensor(CoordinatorEntity[NJTownGasCoordinator], SensorEntity):
         errors = data.get("errors") or {}
         if errors:
             attrs["errors"] = errors
+
+        if self.entity_description.key in ("level1", "level2", "current_ladder", "current_price"):
+            attrs["family_size"] = data.get("family_size", 3)
+            attrs["ladder_rule"] = data.get("ladder_rule", "")
+            attrs["prices"] = "第一档3.03 / 第二档3.64 / 第三档4.24 元/m³"
 
         if self.entity_description.key == "bill_history":
             attrs["history"] = data.get("billHistory", [])
