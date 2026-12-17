@@ -44,6 +44,7 @@
     "sensor": {
       "state": { "name": "查询状态" },
       "arrears": { "name": "欠费金额" },
+      "year_fee": { "name": "年度燃气费" },
       "balance": { "name": "账户余额" },
       "left_con": { "name": "剩余气量" },
       "usage_month": { "name": "本次用量" },
