@@ -215,16 +215,18 @@ class NJTownGasSensor(CoordinatorEntity[NJTownGasCoordinator], SensorEntity):
             "msg": data.get("msg", ""),
             "update_time": data.get("updateTime", ""),
             "last_attempt_time": data.get("lastAttemptTime", ""),
+            # 所有实体统一暴露，卡片可直接读取
+            "family_size": data.get("family_size", 3),
+            "level1": data.get("level1", 400.0),
+            "level2": data.get("level2", 1100.0),
+            "current_ladder": data.get("current_ladder", ""),
+            "current_price": data.get("current_price", 3.03),
+            "ladder_rule": data.get("ladder_rule", ""),
         }
 
         errors = data.get("errors") or {}
         if errors:
             attrs["errors"] = errors
-
-        if self.entity_description.key in ("level1", "level2", "current_ladder", "current_price"):
-            attrs["family_size"] = data.get("family_size", 3)
-            attrs["ladder_rule"] = data.get("ladder_rule", "")
-            attrs["prices"] = "第一档3.03 / 第二档3.64 / 第三档4.24 元/m³"
 
         if self.entity_description.key == "bill_history":
             attrs["history"] = data.get("billHistory", [])
