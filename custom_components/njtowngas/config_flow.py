@@ -17,6 +17,7 @@ from .api import NJTownGasAPI, NJTownGasAuthError
 from .const import (
     DOMAIN,
     STORAGE_VERSION,
+    DEFAULT_FAMILY_SIZE,
     DEFAULT_OCR_API,
     DEFAULT_SCAN_INTERVAL,
 )
@@ -34,6 +35,9 @@ def _user_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
             vol.Optional("visitor_id", default=d.get("visitor_id", "")): cv.string,
             vol.Optional("ocr_api", default=d.get("ocr_api", DEFAULT_OCR_API)): cv.string,
             vol.Optional("auto_login", default=d.get("auto_login", True)): cv.boolean,
+            vol.Optional(
+                "family_size", default=d.get("family_size", DEFAULT_FAMILY_SIZE)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
             vol.Optional(
                 "scan_interval", default=d.get("scan_interval", DEFAULT_SCAN_INTERVAL)
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=24)),
@@ -85,6 +89,7 @@ class NJTownGasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             visitor_id=user_input.get("visitor_id", ""),
             auto_login=user_input.get("auto_login", True),
             ocr_api=user_input.get("ocr_api", DEFAULT_OCR_API),
+            family_size=int(user_input.get("family_size", DEFAULT_FAMILY_SIZE)),
         )
         result = await api.async_query_bill()
         state = result.get("state")
@@ -169,6 +174,10 @@ class NJTownGasOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(
                     "auto_login", default=conf.get("auto_login", True)
                 ): cv.boolean,
+                vol.Optional(
+                    "family_size",
+                    default=conf.get("family_size", DEFAULT_FAMILY_SIZE),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
                 vol.Optional(
                     "scan_interval",
                     default=conf.get("scan_interval", DEFAULT_SCAN_INTERVAL),
