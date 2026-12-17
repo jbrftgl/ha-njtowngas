@@ -9,6 +9,18 @@ STORAGE_VERSION = 1
 
 DEFAULT_SCAN_INTERVAL = 6          # 小时
 DEFAULT_OCR_API = "http://192.168.10.50:7777/classification"
+DEFAULT_FAMILY_SIZE = 3            # 默认3人及以下：400 / 1100
+
+# 家庭人口阶梯规则
+LADDER_PER_PERSON_L1 = 125.0       # 4人及以上：每人第一档 125 m³/年
+LADDER_PER_PERSON_L2 = 285.0       # 4人及以上：每人第二档 285 m³/年
+LADDER_DEFAULT_L1 = 400.0          # 3人及以下：第一档 400 m³/年
+LADDER_DEFAULT_L2 = 1100.0         # 3人及以下：第二档 1100 m³/年
+
+# 阶梯单价（元/m³）
+PRICE_TIER_1 = 3.03
+PRICE_TIER_2 = 3.64
+PRICE_TIER_3 = 4.24
 
 BASE_URL = "https://www.njcitygas.com"
 
@@ -25,7 +37,6 @@ HEADERS = {
 }
 
 # 已知维护窗口：23:30 至次日 05:00
-# 官网白天也可能临时维护/抽风，窗口外查询失败时同样保留上次数据
 MAINTENANCE_START = dtime(23, 30)
 MAINTENANCE_END = dtime(5, 0)
 
