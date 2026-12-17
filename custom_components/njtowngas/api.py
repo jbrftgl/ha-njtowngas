@@ -17,10 +17,17 @@ import aiohttp
 from .const import (
     BASE_URL,
     HEADERS,
+    LADDER_DEFAULT_L1,
+    LADDER_DEFAULT_L2,
+    LADDER_PER_PERSON_L1,
+    LADDER_PER_PERSON_L2,
     MAINTENANCE_START,
     MAINTENANCE_END,
     MAX_LOGIN_RETRY,
     OCR_TIMEOUT,
+    PRICE_TIER_1,
+    PRICE_TIER_2,
+    PRICE_TIER_3,
     REQUEST_TIMEOUT,
 )
 
@@ -58,6 +65,27 @@ def parse_safe_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
+def calc_ladder_limits(family_size: int) -> tuple[float, float, str]:
+    """按家庭人口计算年用气量阶梯上限。
+
+    - 3人及以下：第一档 400 m³，第二档 1100 m³
+    - 4人及以上：第一档 125×N m³，第二档 285×N m³
+    """
+    if family_size <= 3:
+        return (
+            LADDER_DEFAULT_L1,
+            LADDER_DEFAULT_L2,
+            "默认按3人及以下标准：第一档0-400m³，第二档400-1100m³，第三档1100m³以上",
+        )
+    lvl1 = LADDER_PER_PERSON_L1 * family_size
+    lvl2 = LADDER_PER_PERSON_L2 * family_size
+    return (
+        lvl1,
+        lvl2,
+        f"按{family_size}人标准：第一档0-{lvl1:g}m³，第二档{lvl1:g}-{lvl2:g}m³，第三档{lvl2:g}m³以上",
+    )
+
+
 def gen_random_cell() -> str:
     return str(int(time.time() * 1000) % 10000000)
 
@@ -81,6 +109,7 @@ class NJTownGasAPI:
         auto_login: bool = True,
         ocr_api: str,
         token: Optional[str] = None,
+        family_size: int = 3,
     ) -> None:
         self._session = session
         self._store = store
@@ -91,6 +120,7 @@ class NJTownGasAPI:
         self._auto_login = auto_login
         self._ocr_api = ocr_api
         self._token = token
+        self._family_size = int(family_size)
 
         self._last_history: list[dict[str, Any]] = []
         self._last_result: dict[str, Any] = {}
@@ -136,6 +166,7 @@ class NJTownGasAPI:
             "account": self._account,
             "token": self._token,
             "visitor_id": self._visitor_id,
+            "family_size": self._family_size,
         }
         if self._last_result:
             payload["last_result"] = self._last_result
@@ -331,32 +362,6 @@ class NJTownGasAPI:
 
         return False, f"连续 {MAX_LOGIN_RETRY} 次登录失败"
 
-    async def _api_query_trans(self) -> dict[str, Any]:
-        url = f"{BASE_URL}/web/api/queryTrans"
-        params = {
-            "queryValue": self._cust_id,
-            "acctOrgNo": "",
-            "busiType": "11",
-            "queryType": "0",
-            "bgnYm": "",
-            "endYm": "",
-            "extend": "",
-            "key": self._account,
-            "visitorId": self._visitor_id,
-        }
-        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
-        async with self._session.post(
-            url,
-            params=params,
-            data=b"",
-            headers=self._headers(),
-            timeout=timeout,
-        ) as resp:
-            text = await resp.text()
-            if resp.status != 200:
-                raise RuntimeError(f"queryTrans HTTP {resp.status}: {text[:300]}")
-            return json.loads(text)
-
     async def _api_personal_center(self) -> dict[str, Any]:
         url = f"{BASE_URL}/web/api/getPersonalCenterInfo"
         params = {
@@ -397,30 +402,6 @@ class NJTownGasAPI:
             if resp.status != 200:
                 raise RuntimeError(f"billInfo HTTP {resp.status}: {text[:300]}")
             return json.loads(text)
-
-    @staticmethod
-    def _parse_trans(data: dict[str, Any]) -> dict[str, Any]:
-        rtn_code = str(data.get("rtnCode", ""))
-        rtn_msg = (data.get("rtnMsg") or "").strip()
-        if rtn_code != "9999":
-            return {"ok": False, "msg": rtn_msg or f"rtnCode={rtn_code}"}
-
-        det = data.get("rcvblDet") or []
-        latest_ym = ""
-        if isinstance(det, list) and det:
-            latest_ym = str(det[-1].get("ym", "") or "")
-
-        return {
-            "ok": True,
-            "msg": rtn_msg or "ok",
-            "totalOweAmt": parse_safe_float(data.get("totalOweAmt")),
-            "balance": parse_safe_float(data.get("balance")),
-            "prepayAmt": parse_safe_float(data.get("prepayAmt")),
-            "totalRcvblAmt": parse_safe_float(data.get("totalRcvblAmt")),
-            "totalRcvdAmt": parse_safe_float(data.get("totalRcvdAmt")),
-            "totalPenalty": parse_safe_float(data.get("totalPenalty")),
-            "latestYm": latest_ym,
-        }
 
     @staticmethod
     def _parse_personal_center(body: dict[str, Any]) -> dict[str, Any]:
@@ -485,6 +466,42 @@ class NJTownGasAPI:
             "无权", "未登录", "认证", "权限",
         ))
 
+    def _apply_ladder_fields(
+        self, result: dict[str, Any], history: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """根据家庭人口与当年历史账单，重新计算年累计用气、阶梯上限、当前阶梯与单价。"""
+        current_year = str(datetime.now().year)
+        year_records = [
+            item
+            for item in history
+            if str(item.get("billMonth", "")).startswith(current_year)
+        ]
+        year_usage = sum(parse_safe_float(item.get("usage")) for item in year_records)
+        year_fee = sum(parse_safe_float(item.get("totFee")) for item in year_records)
+
+        lvl1, lvl2, rule = calc_ladder_limits(self._family_size)
+        if year_usage <= lvl1:
+            tier = "第一档"
+            unit_price = PRICE_TIER_1
+        elif year_usage <= lvl2:
+            tier = "第二档"
+            unit_price = PRICE_TIER_2
+        else:
+            tier = "第三档"
+            unit_price = PRICE_TIER_3
+
+        result.update({
+            "year_usage": round(year_usage, 2),
+            "year_fee": round(year_fee, 2),
+            "level1": lvl1,
+            "level2": lvl2,
+            "family_size": self._family_size,
+            "ladder_rule": rule,
+            "current_ladder": tier,
+            "current_price": unit_price,
+        })
+        return result
+
     def _cached_result(
         self,
         *,
@@ -501,8 +518,9 @@ class NJTownGasAPI:
                 "lastAttemptTime": now,
                 "errors": errors or {},
             })
+            self._apply_ladder_fields(base, base.get("billHistory") or self._last_history)
             return base
-        return {
+        base: dict[str, Any] = {
             "state": state,
             "msg": msg,
             "updateTime": now,
@@ -510,6 +528,8 @@ class NJTownGasAPI:
             "billHistory": self._last_history,
             "errors": errors or {},
         }
+        self._apply_ladder_fields(base, self._last_history)
+        return base
 
     async def async_query_bill(self) -> dict[str, Any]:
         if in_maintenance_window():
@@ -655,20 +675,11 @@ class NJTownGasAPI:
             if not item.get("ispaid", False)
         )
 
-        # 6. 年度燃气费 = 当年账单 totFee 之和
-        current_year = str(datetime.now().year)
-        year_fee = sum(
-            item.get("totFee", 0.0)
-            for item in history
-            if str(item.get("billMonth", "")).startswith(current_year)
-        )
-
         now = _now()
         result: dict[str, Any] = {
             "state": "ok",
             "msg": usage.get("msg") or "",
             "arrears": round(arrears, 2),
-            "year_fee": round(year_fee, 2),
             "balance": usage.get("balance_pc", 0.0),
             "left_con": usage.get("leftCon", 0.0),
             "usage_month": usage.get("usage_month", 0.0),
@@ -680,6 +691,7 @@ class NJTownGasAPI:
             "billHistory": history,
             "errors": errors,
         }
+        self._apply_ladder_fields(result, history)
 
         if errors and not result["msg"]:
             result["msg"] = "；".join(f"{k}: {v}" for k, v in errors.items())
