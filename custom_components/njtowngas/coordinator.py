@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import NJTownGasAPI
 from .const import (
     DOMAIN,
+    DEFAULT_FAMILY_SIZE,
     DEFAULT_OCR_API,
     DEFAULT_SCAN_INTERVAL,
     STORAGE_VERSION,
@@ -55,6 +56,7 @@ class NJTownGasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             auto_login=conf.get("auto_login", True),
             ocr_api=conf.get("ocr_api", DEFAULT_OCR_API),
             token=conf.get("token"),
+            family_size=int(conf.get("family_size", DEFAULT_FAMILY_SIZE)),
         )
 
     async def async_init(self) -> None:
