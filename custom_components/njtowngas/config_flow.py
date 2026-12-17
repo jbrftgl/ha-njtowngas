@@ -13,7 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 import homeassistant.helpers.config_validation as cv
 
-from .api import NJTowngasAPI, NJTowngasAuthError
+from .api import NJTownGasAPI, NJTownGasAuthError
 from .const import (
     DOMAIN,
     STORAGE_VERSION,
@@ -41,7 +41,7 @@ def _user_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     )
 
 
-class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class NJTownGasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """UI 配置入口"""
 
     VERSION = 1
@@ -55,7 +55,7 @@ class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             try:
                 token = await self._async_validate(user_input)
-            except NJTowngasAuthError:
+            except NJTownGasAuthError:
                 errors["base"] = "invalid_auth"
             except Exception as e:  # noqa: BLE001
                 _LOGGER.exception("配置验证失败：%s", e)
@@ -76,7 +76,7 @@ class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _async_validate(self, user_input: dict[str, Any]) -> str | None:
         session = async_get_clientsession(self.hass)
-        api = NJTowngasAPI(
+        api = NJTownGasAPI(
             session,
             store=None,
             account=user_input["account"],
@@ -89,7 +89,7 @@ class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         result = await api.async_query_bill()
         state = result.get("state")
         if state == "login_failed":
-            raise NJTowngasAuthError(result.get("msg", ""))
+            raise NJTownGasAuthError(result.get("msg", ""))
         if state in ("ok", "maintenance", "no_token"):
             return api.token
         raise RuntimeError(result.get("msg", "未知错误"))
@@ -97,10 +97,10 @@ class NJTowngasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry):
-        return NJTowngasOptionsFlow()
+        return NJTownGasOptionsFlow()
 
 
-class NJTowngasOptionsFlow(config_entries.OptionsFlow):
+class NJTownGasOptionsFlow(config_entries.OptionsFlow):
     """选项修改"""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
@@ -110,7 +110,6 @@ class NJTowngasOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             data = dict(user_input)
 
-            # visitorId 留空时不要覆盖已有值，避免把有效 visitorId 冲掉
             if not str(data.get("visitor_id") or "").strip():
                 old_vid = (
                     self.config_entry.options.get("visitor_id")
